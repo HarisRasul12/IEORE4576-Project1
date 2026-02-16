@@ -1,0 +1,8 @@
+[project]
+name = "vertex-ai-hello-world"
+version = "0.1.0"
+description = "Simple test to verify Vertex AI setup"
+requires-python = ">=3.10"
+dependencies = [
+    "litellm[google]>=1.0.0",
+]

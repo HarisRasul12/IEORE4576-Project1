@@ -1,0 +1,55 @@
+[project]
+name = "domain-qa-chatbot"
+version = "0.1.0"
+description = "Index methodology domain QA chatbot with eval harness"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115.0",
+  "uvicorn[standard]>=0.30.0",
+  "pydantic>=2.8.0",
+  "python-multipart>=0.0.9",
+  "litellm[google]>=1.52.0",
+  "transformers>=4.44.0,<5",
+  "torch>=2.2.0,<3",
+  "accelerate>=0.33.0,<1",
+  "pypdf>=4.3.0",
+  "pdfplumber>=0.11.4",
+  "rank-bm25>=0.2.2",
+  "scikit-learn>=1.5.1",
+  "numpy>=1.26.0,<2",
+  "joblib>=1.4.2",
+  "orjson>=3.10.7",
+  "tenacity>=9.0.0",
+  "httpx>=0.27.0",
+  "pyyaml>=6.0.2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3.0",
+  "pytest-asyncio>=0.24.0",
+  "ruff>=0.6.0",
+]
+local_llm = [
+  "llama-cpp-python>=0.2.90",
+]
+
+[project.scripts]
+ingest = "domain_qa_chatbot.retrieval.ingest:main"
+serve = "domain_qa_chatbot.app:main"
+evals = "evals.run_evals:main"
+test = "domain_qa_chatbot.devtools:test_main"
+
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/domain_qa_chatbot", "evals"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
