@@ -1,67 +1,124 @@
 # IEORE4576-Project1
 
-# Domain QA Chatbot: Index Methodology Expert
+## Primary Project
+The main submission-ready application is in:
+- `domain_qa_chatbot/`
 
-A domain-focused Q&A chatbot for S&P U.S. index methodology.
+The default runtime path is Vertex AI (no extra provider flag required).
 
-This project is designed to satisfy an assignment that requires:
-- FastAPI app + simple web UI
-- strong prompt strategy (persona, few-shots, scope, uncertainty handling)
-- out-of-scope + safety handling via Python backstop
-- evaluation harness with deterministic metrics and model-as-a-judge flows
-- local development path and Vertex AI deployment path
-
-## What This System Does
-- Ingests methodology PDF content into a retrieval index.
-- Retrieves relevant chunks per question (hybrid TF-IDF + BM25 + reranking).
-- Generates grounded answers via:
-  - local mode (`local_cpu`), or
-  - Vertex mode (`vertex`) using Gemini.
-- Applies out-of-scope/safety backstop logic.
-- Provides eval harness for:
-  - deterministic checks,
-  - golden-reference judging,
-  - rubric judging,
-  - strict assignment checks.
-
-## Project Layout
-- `src/domain_qa_chatbot/app.py`: FastAPI app + routes
-- `src/domain_qa_chatbot/service.py`: chat orchestration, retrieval, prompting
-- `src/domain_qa_chatbot/prompt/system_prompt.md`: primary instruction policy
-- `src/domain_qa_chatbot/prompt/few_shots.yaml`: few-shot examples
-- `src/domain_qa_chatbot/retrieval/ingest.py`: PDF ingestion/chunking/index build
-- `src/domain_qa_chatbot/retrieval/index.py`: hybrid retrieval implementation
-- `src/domain_qa_chatbot/safety/backstop.py`: OOS/safety classification + deterministic checks
-- `evals/run_evals.py`: eval runner
-- `evals/judges/*`: local and MaaJ-style judges
-- `evals/datasets/golden_cases.yaml`: evaluation cases (20+)
-- `evals/rubrics/rubric.yaml`: rubric definitions
-
-## Prerequisites
-- Python 3.11+
-- `uv` installed
-- For Vertex mode: Google Cloud SDK (`gcloud`) + a GCP project with Vertex AI enabled
-
-## Install and Build Index
+## Quick Start (Vertex Default)
 ```bash
 cd domain_qa_chatbot
 uv sync --refresh
 uv run ingest
-```
 
-`uv run ingest` builds:
-- `data/processed/chunks.jsonl`
-- `data/processed/tfidf.joblib`
+gcloud auth application-default login
+gcloud config set project YOUR_GCP_PROJECT_ID
 
-## Run Modes
-
-### 1. Local mode (fast development, no Vertex)
-```bash
-CHATBOT_PROVIDER=local_cpu uv run serve
+uv run serve
 ```
 Open: `http://127.0.0.1:8000`
 
-### 2. Local mode with stronger local LLM reasoning (`llama.cpp`)
+## What `uv run ingest` Does
+`uv run ingest` prepares the retrieval knowledge base used by the chatbot:
+1. Reads source methodology PDF(s) from `domain_qa_chatbot/data/raw/`.
+2. Extracts and cleans text.
+3. Splits content into retrievable chunks.
+4. Builds retrieval artifacts:
+- `domain_qa_chatbot/data/processed/chunks.jsonl`
+- `domain_qa_chatbot/data/processed/tfidf.joblib`
+
+Re-run `uv run ingest` whenever you:
+- add or replace source documents,
+- change chunking/retrieval logic,
+- want retrieval artifacts regenerated from updated source content.
+
+# Domain QA Chatbot: Index Methodology Expert
+
+A domain-focused Q&A chatbot for S&P U.S. index methodology, built for FastAPI + Vertex AI deployment.
+
+## Default Runtime
+- Primary/default runtime: **Vertex AI**
+- `uv run serve` uses Vertex by default (`CHATBOT_PROVIDER=vertex` default in config)
+
+## What This System Does
+- Ingests methodology documents into a retrieval index.
+- Retrieves relevant evidence per question (hybrid TF-IDF + BM25 + reranking).
+- Generates answers with:
+- Vertex mode (default, recommended)
+- Local mode (optional dev fallback)
+- Enforces out-of-scope/safety handling.
+- Provides evaluation harness with deterministic checks and MaaJ-style judging.
+
+## Project Layout
+- `src/domain_qa_chatbot/app.py`: FastAPI app + routes
+- `src/domain_qa_chatbot/service.py`: chat orchestration, retrieval, prompting
+- `src/domain_qa_chatbot/prompt/system_prompt.md`: system prompt policy
+- `src/domain_qa_chatbot/prompt/few_shots.yaml`: few-shot examples
+- `src/domain_qa_chatbot/retrieval/ingest.py`: ingestion + artifact build
+- `src/domain_qa_chatbot/retrieval/index.py`: hybrid retrieval
+- `src/domain_qa_chatbot/safety/backstop.py`: OOS/safety logic
+- `evals/run_evals.py`: eval runner
+- `evals/judges/*`: local + MaaJ-style judge backends
+- `evals/datasets/golden_cases.yaml`: 20+ test cases
+- `evals/rubrics/rubric.yaml`: rubric criteria
+
+## Prerequisites
+- Python 3.11+
+- `uv` installed
+- Google Cloud SDK (`gcloud`) for Vertex mode
+- Vertex AI enabled on your GCP project
+
+## Setup
+```bash
+cd domain_qa_chatbot
+uv sync --refresh
+```
+
+## Ingest (Important)
+Run ingestion before serving/evals:
+```bash
+uv run ingest
+```
+
+### What `ingest` actually does
+`uv run ingest` converts raw documentation into retrieval-ready artifacts:
+1. Reads source file(s) from `data/raw/`.
+2. Extracts text from PDFs.
+3. Splits text into chunks suitable for retrieval.
+4. Builds and saves retrieval artifacts:
+- `data/processed/chunks.jsonl` (chunk store)
+- `data/processed/tfidf.joblib` (retrieval index data)
+
+### When to rerun `ingest`
+- You add/change files in `data/raw/`.
+- You change chunking or retrieval code.
+- You want artifacts rebuilt from latest source text.
+
+## Run Modes
+
+### 1. Vertex mode (default, recommended)
+```bash
+gcloud auth application-default login
+gcloud config set project YOUR_GCP_PROJECT_ID
+
+uv run serve
+```
+Open: `http://127.0.0.1:8000`
+
+### 2. Vertex mode with explicit model
+```bash
+CHATBOT_PROVIDER=vertex \
+VERTEX_MODEL=vertex_ai/gemini-2.0-flash-lite \
+uv run serve
+```
+
+### 3. Local mode (optional fallback)
+```bash
+CHATBOT_PROVIDER=local_cpu uv run serve
+```
+
+### 4. Local mode with stronger local LLM (`llama.cpp`)
 ```bash
 uv sync --refresh --extra local_llm
 CHATBOT_PROVIDER=local_cpu \
@@ -71,26 +128,7 @@ LOCAL_N_THREADS=8 \
 uv run serve
 ```
 
-### 3. Vertex mode (recommended for final quality + deployment parity)
-```bash
-gcloud auth application-default login
-gcloud config set project YOUR_GCP_PROJECT_ID
-
-CHATBOT_PROVIDER=vertex \
-VERTEX_MODEL=vertex_ai/gemini-2.0-flash-lite \
-uv run serve
-```
-
 ## Best-Performance Commands
-
-### Best local quality (no Vertex)
-```bash
-CHATBOT_PROVIDER=local_cpu \
-LOCAL_LLM_BACKEND=llama_cpp \
-LOCAL_GGUF_PATH=/absolute/path/to/model.gguf \
-LOCAL_N_THREADS=8 \
-uv run serve
-```
 
 ### Best assignment-quality reasoning (Vertex)
 ```bash
@@ -98,6 +136,15 @@ CHATBOT_PROVIDER=vertex \
 VERTEX_MODEL=vertex_ai/gemini-2.0-flash-lite \
 RETRIEVAL_TOP_K=8 \
 RETRIEVAL_CANDIDATE_K=30 \
+uv run serve
+```
+
+### Best local quality (no Vertex)
+```bash
+CHATBOT_PROVIDER=local_cpu \
+LOCAL_LLM_BACKEND=llama_cpp \
+LOCAL_GGUF_PATH=/absolute/path/to/model.gguf \
+LOCAL_N_THREADS=8 \
 uv run serve
 ```
 
@@ -122,7 +169,7 @@ curl -X POST http://127.0.0.1:8000/chat \
 uv run evals --judge local
 ```
 
-### MaaJ-style model judge on Vertex (no separate API service)
+### MaaJ-style model judge on Vertex
 ```bash
 MAAJ_JUDGE_BACKEND=vertex \
 MAAJ_JUDGE_MODEL=vertex_ai/gemini-2.0-flash-lite \
@@ -141,35 +188,21 @@ MAAJ_JUDGE_MODEL=vertex_ai/gemini-2.0-flash-lite \
 uv run evals --judge maaj --strict-assignment
 ```
 
-## Test Suite
+## Tests
 ```bash
 uv run test
 ```
 
 ## Important Environment Variables
-- `CHATBOT_PROVIDER`: `local_cpu` or `vertex`
+- `CHATBOT_PROVIDER`: `vertex` (default) or `local_cpu`
 - `VERTEX_MODEL`: Vertex model id (default `vertex_ai/gemini-2.0-flash-lite`)
-- `VERTEX_ALLOW_GENERAL_KNOWLEDGE`: `true|false` (default is `true`)
-- `RETRIEVAL_TOP_K`: number of returned chunks (default `8`)
-- `RETRIEVAL_CANDIDATE_K`: retrieval candidate pool (default `30`)
+- `VERTEX_ALLOW_GENERAL_KNOWLEDGE`: `true|false` (default `true`)
+- `RETRIEVAL_TOP_K`: retrieved chunk count (default `8`)
+- `RETRIEVAL_CANDIDATE_K`: candidate pool for reranking (default `30`)
 - `LOCAL_LLM_BACKEND`: `fallback` or `llama_cpp`
 - `LOCAL_GGUF_PATH`: GGUF path for llama.cpp mode
-- `LOCAL_N_THREADS`: CPU threads for llama.cpp
+- `LOCAL_N_THREADS`: CPU threads for llama.cpp mode
 - `MAAJ_JUDGE_BACKEND`: `vertex` or `local`
-- `MAAJ_JUDGE_MODEL`: judge model id when `MAAJ_JUDGE_BACKEND=vertex`
+- `MAAJ_JUDGE_MODEL`: judge model id when using Vertex judge
 
 ## Deployment (Cloud Run, high level)
-1. Authenticate and set GCP project.
-2. Build container image from `Dockerfile`.
-3. Push image to Artifact Registry.
-4. Deploy to Cloud Run with:
-   - `CHATBOT_PROVIDER=vertex`
-   - `VERTEX_MODEL=vertex_ai/gemini-2.0-flash-lite`
-   - any retrieval env overrides you want.
-5. Verify live URL + run eval harness against deployed behavior.
-
-## Troubleshooting
-- If Vertex fails auth: run `gcloud auth application-default login` again.
-- If responses look shallow: increase `RETRIEVAL_TOP_K` and `RETRIEVAL_CANDIDATE_K`.
-- If local llama mode fails: verify `LOCAL_GGUF_PATH` exists and model is valid.
-- If ingest missing errors appear: run `uv run ingest` before serving.

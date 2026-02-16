@@ -51,7 +51,7 @@ def load_settings() -> Settings:
     }
     return Settings(
         project_root=root,
-        provider=os.getenv("CHATBOT_PROVIDER", "local_cpu"),
+        provider=os.getenv("CHATBOT_PROVIDER", "vertex"),
         local_model=os.getenv(
             "LOCAL_CPU_MODEL", "TinyLlama/TinyLlama-1.1B-Chat-v1.0"
         ),
