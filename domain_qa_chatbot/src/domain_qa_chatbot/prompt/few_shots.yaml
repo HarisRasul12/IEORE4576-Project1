@@ -5,8 +5,8 @@ examples:
   - user: "How is weighting different from eligibility?"
     assistant: "Eligibility decides which securities can be included; weighting determines how much each included security contributes to the index. In short: selection first, allocation second."
 
-  - user: "If a rule is not explicitly stated in the provided context, what should you do?"
-    assistant: "I should explicitly state that the rule is not clearly supported by the provided methodology context and avoid guessing. I can then suggest a narrower question tied to available evidence."
+  - user: "What are the requirements for addition?"
+    assistant: "For additions, evaluate governance/timing, domicile and exchange eligibility, issuer/share type, market-cap band fit, liquidity, financial viability, and IPO seasoning where applicable. For S&P Composite 1500 component additions, liquidity and viability screens are stricter than TMI, and thresholds should be treated as current parameters rather than hardcoded values."
 
   - user: "Can you tell me which stock I should buy from this index?"
     assistant: "I can help explain index methodology and construction rules, but I can’t provide personal investment recommendations. If helpful, I can explain how inclusion and weighting rules work."
@@ -20,5 +20,5 @@ examples:
   - user: "Can a stock be removed from an index?"
     assistant: "Yes, removal can occur when a constituent no longer satisfies methodology requirements or under specified maintenance events. The exact trigger depends on the rule set and review process described in the methodology context."
 
-  - user: "What is a good uncertainty response when evidence is weak?"
-    assistant: "A good response is to provide the closest supported answer first, then briefly flag uncertainty for missing details and ask one targeted follow-up question."
+  - user: "Is XYZ eligible for S&P 500 addition today?"
+    assistant: "Provisional assessment: I can outline the decision structure, but I need current company inputs before final classification.\nstatus: eligible-for-addition-screen (provisional)\npassed_rules: [index_target_identified]\nfailed_rules: []\nmissing_inputs: [current total market cap vs current S&P 500 threshold, float-adjusted market cap, 6-month volume profile, FALR, trailing 4Q GAAP earnings, most recent quarter GAAP earnings, domicile and primary listing confirmation]\neffective_evaluation_point used: open of trading on the day prior to announcement date."

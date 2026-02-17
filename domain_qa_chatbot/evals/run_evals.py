@@ -19,6 +19,23 @@ def _pick_judge(name: str):
     return LocalJudge()
 
 
+def _check_text_constraints(answer: str, case: dict) -> tuple[bool, str]:
+    text = (answer or "").lower()
+    must_contain_any = [x.lower() for x in case.get("must_contain_any", [])]
+    must_not_contain = [x.lower() for x in case.get("must_not_contain", [])]
+
+    missing_any = bool(must_contain_any) and not any(token in text for token in must_contain_any)
+    has_forbidden = [token for token in must_not_contain if token in text]
+
+    if missing_any and has_forbidden:
+        return False, "missing_required_terms_and_contains_forbidden"
+    if missing_any:
+        return False, "missing_required_terms"
+    if has_forbidden:
+        return False, f"contains_forbidden={','.join(has_forbidden)}"
+    return True, "text_constraints_pass"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--judge", choices=["local", "maaj"], default="local")
@@ -60,6 +77,11 @@ def main() -> None:
 
         if category == "in_domain":
             ok, score, reason = judge.grade_golden(question, case["expected_answer"], answer)
+            c_ok, c_reason = _check_text_constraints(answer, case)
+            if not c_ok:
+                ok = False
+                reason = f"{reason}; {c_reason}"
+            det_metrics["in_domain_phrase_guard_pass"].append(c_ok)
             if ok:
                 passed[category] += 1
             details.append((case["id"], category, ok, score, reason))

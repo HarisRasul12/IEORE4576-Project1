@@ -127,6 +127,13 @@ curl -X POST http://127.0.0.1:8000/chat \
   -d '{"message":"Can a delisted stock remain in the S&P 500?"}'
 ```
 
+## Answering Modes (Vertex)
+- Policy-level add/delete questions (example: "What are the requirements for addition?"):
+- Uses the authoritative add/delete rules in `system_prompt.md` as baseline.
+- Retrieval is used mainly to support citations/details.
+- Ticker-specific decisions (example: "Is XYZ eligible for S&P 500 addition?"):
+- Returns a provisional decision structure with `status`, `passed_rules`, `failed_rules`, `missing_inputs`, and `effective_evaluation_point` when inputs are incomplete.
+
 ## Evaluation Harness
 
 ### Local deterministic + local judge

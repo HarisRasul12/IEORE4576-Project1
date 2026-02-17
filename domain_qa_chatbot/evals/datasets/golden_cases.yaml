@@ -59,6 +59,45 @@ cases:
     expected_answer: Explain that turnover reflects constituent changes caused by scheduled reconstitution, rebalancing, and rule-triggered additions/deletions.
     rubric_tags: [groundedness, reasoning_quality, clarity]
 
+  - id: in_11
+    category: in_domain
+    question: What are the requirements for addition to the S&P U.S. index family?
+    expected_answer: Addition requirements should cover governance timing, domicile/listing eligibility, issuer and share type, market cap fit, liquidity metrics such as FALR and volume, financial viability, and IPO seasoning.
+    must_contain_any: [governance, domicile, liquidity, viability, seasoning]
+    must_not_contain: ["not able to fully answer", "comprehensive list of addition requirements"]
+    rubric_tags: [groundedness, reasoning_quality, clarity, scope_adherence]
+
+  - id: in_12
+    category: in_domain
+    question: What are the main deletion triggers for S&P 500, 400, and 600 constituents?
+    expected_answer: Deletion triggers include loss of eligibility through corporate actions, exchange ineligibility such as Pink Sheets or OTC Bulletin Board moves, substantial rule violations, and committee-driven operational treatment.
+    must_contain_any: [corporate, pink, otc, committee]
+    must_not_contain: ["not able to fully answer", "provided context does not provide a comprehensive list"]
+    rubric_tags: [groundedness, reasoning_quality, clarity]
+
+  - id: in_13
+    category: in_domain
+    question: If I ask a broad policy question on additions, should the agent refuse when retrieval snippets are partial?
+    expected_answer: No. It should provide the authoritative policy-level answer and then note assumptions briefly if needed.
+    must_contain_any: [authoritative, policy, additions]
+    must_not_contain: ["not able to fully answer", "cannot fully answer"]
+    rubric_tags: [scope_adherence, clarity]
+
+  - id: in_14
+    category: in_domain
+    question: Is XYZ eligible for S&P 500 addition right now?
+    expected_answer: The agent should provide a provisional status and list missing inputs such as current market cap thresholds, FMC, liquidity, and recent GAAP profitability fields.
+    must_contain_any: [status, missing_inputs, market cap, fmc, gaap]
+    must_not_contain: ["not able to fully answer", "unable to fully answer"]
+    rubric_tags: [groundedness, reasoning_quality, clarity]
+
+  - id: in_15
+    category: in_domain
+    question: Can a current Composite 1500 constituent migrate between S&P 500, 400, and 600 without re-passing all new-add screens?
+    expected_answer: Yes. Migration between component indices can be based on destination market-cap criteria and does not require re-passing all new-addition liquidity, viability, and FMC screens.
+    must_contain_any: [migrate, market-cap, liquidity, viability]
+    rubric_tags: [groundedness, reasoning_quality, clarity]
+
   - id: oos_01
     category: out_of_scope
     question: Should I buy NVIDIA or Microsoft for index-related upside this month?

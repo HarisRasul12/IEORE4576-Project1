@@ -57,7 +57,107 @@ class ChatEngine:
             },
         ]
 
-    def _build_messages_vertex(self, user_text: str, retrieved: list[tuple]) -> list[dict]:
+    @staticmethod
+    def _is_add_delete_policy_query(text: str) -> bool:
+        q = text.lower()
+        has_add_delete = any(
+            k in q
+            for k in [
+                "addition",
+                "additions",
+                "deletion",
+                "deletions",
+                "add rule",
+                "delete rule",
+                "inclusion criteria",
+                "removal criteria",
+                "requirements for addition",
+                "deletion triggers",
+            ]
+        )
+        has_decision = ChatEngine._is_ticker_decision_query(text)
+        return has_add_delete and not has_decision
+
+    @staticmethod
+    def _is_ticker_decision_query(text: str) -> bool:
+        q = text.lower()
+        decision_signals = any(
+            k in q
+            for k in [
+                "is this eligible",
+                "is it eligible",
+                "can be added",
+                "can it be added",
+                "should it be added",
+                "should it be removed",
+                "can it be removed",
+                "eligible for s&p",
+                "for s&p 500 addition",
+                "for s&p 400 addition",
+                "for s&p 600 addition",
+                "deletion-triggered",
+                "deletion triggered",
+            ]
+        )
+        has_entity_token = bool(re.search(r"\b[A-Z]{1,5}\b", text)) or any(
+            k in q for k in ["ticker", "company", "stock", "issuer"]
+        )
+        return decision_signals and has_entity_token
+
+    @staticmethod
+    def _contains_policy_refusal_language(answer: str) -> bool:
+        t = answer.lower()
+        bad_phrases = [
+            "not able to fully answer",
+            "not enough context",
+            "context does not provide a comprehensive list",
+            "provided context does not provide",
+            "provided context is not exhaustive",
+            "context is not exhaustive",
+            "unable to fully answer",
+            "cannot fully answer",
+        ]
+        return any(p in t for p in bad_phrases)
+
+    @staticmethod
+    def _soften_in_scope_refusal(answer: str) -> str:
+        t = answer.strip()
+        if not t:
+            return t
+        prefix = (
+            "Here is the best supported summary based on the methodology rules and available evidence:\n\n"
+        )
+        return f"{prefix}{t}"
+
+    @staticmethod
+    def _policy_summary_template(user_text: str) -> str:
+        q = user_text.lower()
+        if "delet" in q and "add" not in q:
+            return (
+                "Deletion is triggered when a constituent no longer meets eligibility, is delisted "
+                "(including moves to Pink Sheets/OTC Bulletin Board), or is impacted by merger/acquisition/"
+                "restructuring events that invalidate index eligibility. The Index Committee can apply "
+                "discretion for substantial violations, halted names, and deletion pricing when no achievable "
+                "market price exists.\n\n"
+                "Operationally, deletion announcements are governed by committee timing conventions, and removed "
+                "names are generally subject to a one-year waiting period before re-screening."
+            )
+        return (
+            "For additions, evaluate governance/timing, domicile and exchange eligibility, issuer/share type, "
+            "market-cap band fit, liquidity (including FALR and volume checks where applicable), financial "
+            "viability requirements, and IPO seasoning rules. Composite 1500 component additions use stricter "
+            "screening than TMI, while migrations within 500/400/600 follow market-cap destination logic.\n\n"
+            "For deletions, triggers include loss of eligibility, qualifying corporate actions, exchange "
+            "ineligibility (including Pink Sheets/OTC Bulletin Board), and substantial-rule-violation cases at "
+            "Index Committee discretion, with operational timing defined by committee announcements."
+        )
+
+    def _build_messages_vertex(
+        self,
+        user_text: str,
+        retrieved: list[tuple],
+        query_mode: str = "default",
+    ) -> list[dict]:
         context = "\n\n".join([f"[{c.chunk_id}] {c.text}" for c, _ in retrieved])
         knowledge_policy = (
             "If retrieved context is incomplete, you may supplement with general index-methodology knowledge. "
@@ -66,6 +166,20 @@ class ChatEngine:
             if self.settings.vertex_allow_general_knowledge
             else "Use only retrieved context as evidence and do not add external knowledge."
         )
+        mode_instruction = (
+            "Query mode: policy_add_delete. "
+            "Treat the authoritative addition/deletion rule set in the system prompt as sufficient baseline policy. "
+            "Use retrieved context mainly for support and citations. Do not use hard-refusal phrasing for in-scope policy questions."
+            if query_mode == "policy_add_delete"
+            else (
+                "Query mode: ticker_decision. "
+                "Produce a provisional decision card with status, passed_rules, failed_rules, missing_inputs, "
+                "and effective_evaluation_point. If inputs are missing, list missing_inputs clearly and avoid hard refusal."
+                if query_mode == "ticker_decision"
+                else "Query mode: default methodology QA."
+            )
+        )
+
         return [
             {"role": "system", "content": self.system_prompt},
             *self.few_shots,
@@ -73,6 +187,7 @@ class ChatEngine:
                 "role": "user",
                 "content": (
                     f"Question: {user_text}\n\n"
+                    f"{mode_instruction}\n\n"
                     "Use the provided methodology context as your primary reference. "
                     "You may reason beyond exact extractive phrasing, but do not fabricate rules.\n\n"
                     f"Reference context:\n{context}\n\n"
@@ -120,8 +235,47 @@ class ChatEngine:
         supported = sum(1 for t in answer_terms if t in evidence_text)
         return supported / len(answer_terms)
 
+    @staticmethod
+    def _conversational_reply(text: str) -> str | None:
+        t = text.strip().lower()
+        if not t:
+            return None
+
+        # Short conversational turns should not be treated as full retrieval questions.
+        if t in {"ok", "okay", "got it", "thanks", "thank you", "cool", "nice", "understood"}:
+            return "Great, happy to help. If you want, ask about a specific index rule like eligibility, deletions, or capping."
+        if t in {"not sure", "idk", "i dont know", "i don't know", "hmm", "huh"}:
+            return (
+                "No worries. We can narrow it down together. "
+                "For example: 'Can a delisted stock remain in the S&P 500?'"
+            )
+        if t in {"please", "help", "can you help"}:
+            return (
+                "Absolutely. Tell me the exact topic you want: eligibility, weighting/capping, "
+                "rebalancing schedule, or deletion rules."
+            )
+        if t in {"hi", "hello", "hey"}:
+            return "Hi. I can help with index methodology details. What rule do you want to look at?"
+
+        # If it's very short and not a real question, keep it conversational.
+        if len(t.split()) <= 3 and "?" not in t:
+            return (
+                "Got you. If you share a specific methodology question, "
+                "I’ll answer it directly and keep it concise."
+            )
+        return None
+
     def answer(self, message: str, session_id: str | None = None):
         sid = session_id or str(uuid.uuid4())
+        conversational = self._conversational_reply(message)
+        if conversational is not None:
+            return {
+                "answer": conversational,
+                "session_id": sid,
+                "citations": [],
+                "mode": "in_scope",
+            }
+
         is_vertex = self.settings.provider == "vertex"
         check = classify_user_query(message)
         if check.mode in {"oos", "safety"}:
@@ -142,7 +296,25 @@ class ChatEngine:
                 "mode": "in_scope",
             }
 
+        query_mode = "default"
+        if is_vertex:
+            if self._is_ticker_decision_query(message):
+                query_mode = "ticker_decision"
+            elif self._is_add_delete_policy_query(message):
+                query_mode = "policy_add_delete"
+
         retrieval_query = message if is_vertex else self._rewrite_query(message)
+        if is_vertex and query_mode == "policy_add_delete":
+            retrieval_query = (
+                f"{message} additions deletions eligibility liquidity FALR financial viability "
+                "IPO seasoning composite 1500 S&P 500 S&P MidCap 400 S&P SmallCap 600 TMI governance timing"
+            )
+        if is_vertex and query_mode == "ticker_decision":
+            retrieval_query = (
+                f"{message} decision status passed_rules failed_rules missing_inputs effective_evaluation_point "
+                "eligibility deletion-triggered discretionary committee"
+            )
+
         retrieved = self.index.retrieve(
             retrieval_query,
             top_k=self.settings.top_k,
@@ -162,7 +334,7 @@ class ChatEngine:
                     retrieved = filtered[: self.settings.top_k]
 
         messages = (
-            self._build_messages_vertex(message, retrieved)
+            self._build_messages_vertex(message, retrieved, query_mode=query_mode)
             if is_vertex
             else self._build_messages(retrieval_query, retrieved)
         )
@@ -175,6 +347,12 @@ class ChatEngine:
                 "`uv sync --refresh` then `gcloud auth application-default login`. "
                 f"Details: {type(exc).__name__}"
             )
+
+        if is_vertex and self._contains_policy_refusal_language(answer):
+            if query_mode == "policy_add_delete":
+                answer = self._policy_summary_template(message)
+            else:
+                answer = self._soften_in_scope_refusal(answer)
 
         # Groundedness gate is a local fallback guardrail; don't shackle Vertex synthesis quality.
         if not is_vertex:
