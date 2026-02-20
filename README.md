@@ -11,6 +11,11 @@ This repository contains a domain QA chatbot focused on **S&P U.S. index methodo
 - Handles out-of-scope/safety requests (no stock picks, no market manipulation help).
 - Supports evals with golden tests, rubric tests, and deterministic rule checks.
 
+## Training Documents Used
+- `methodology-sp-us-indices.pdf` (S&P U.S. index methodology source document)
+- Canonical runtime copy: `domain_qa_chatbot/data/raw/methodology-sp-us-indices.pdf`
+- Original project source copy: `TrainingDocuments/methodology-sp-us-indices.pdf`
+
 ## Run Locally
 ```bash
 cd domain_qa_chatbot

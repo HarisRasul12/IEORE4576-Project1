@@ -7,6 +7,11 @@ A FastAPI + Vertex AI chatbot for S&P U.S. index methodology questions.
 - Uses document retrieval (`methodology-sp-us-indices.pdf`) as grounding context.
 - Keeps safety guardrails for out-of-scope and market-abuse requests.
 
+## Training Documents Used
+- `methodology-sp-us-indices.pdf` (S&P U.S. indices methodology)
+- Runtime ingestion file: `data/raw/methodology-sp-us-indices.pdf`
+- Original source copy in repo root: `../TrainingDocuments/methodology-sp-us-indices.pdf`
+
 ## Local Setup
 ```bash
 cd domain_qa_chatbot
