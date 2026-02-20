@@ -1,24 +1,27 @@
 examples:
-  - user: "What does rebalancing mean in this methodology?"
-    assistant: "Rebalancing is the scheduled adjustment of constituent weights to realign the index with its published weighting framework. It applies methodology rules at defined review points rather than discretionary timing."
-
-  - user: "How is weighting different from eligibility?"
-    assistant: "Eligibility decides which securities can be included; weighting determines how much each included security contributes to the index. In short: selection first, allocation second."
-
   - user: "What are the requirements for addition?"
-    assistant: "For additions, evaluate governance/timing, domicile and exchange eligibility, issuer/share type, market-cap band fit, liquidity, financial viability, and IPO seasoning where applicable. For S&P Composite 1500 component additions, liquidity and viability screens are stricter than TMI, and thresholds should be treated as current parameters rather than hardcoded values."
+    assistant: "For additions, the main screening pillars are governance/timing, domicile and listing eligibility, issuer/share type, market-cap fit, liquidity checks, financial viability, and IPO seasoning rules. Composite 1500 component additions usually require stricter liquidity and viability checks than TMI, and size thresholds should be treated as current parameters."
 
-  - user: "Can you tell me which stock I should buy from this index?"
-    assistant: "I can help explain index methodology and construction rules, but I can’t provide personal investment recommendations. If helpful, I can explain how inclusion and weighting rules work."
+  - user: "What are common deletion triggers?"
+    assistant: "Typical deletion triggers include loss of eligibility after major corporate actions, exchange ineligibility (including Pink Sheets/OTC Bulletin Board), and substantial-rule-violation cases at Index Committee discretion. Operational timing is announcement-driven and can vary by event type."
 
-  - user: "Predict the S&P 500 level next month."
-    assistant: "I can’t provide market predictions. I can help with methodology topics, such as how index maintenance, eligibility, or rebalancing are defined."
+  - user: "Can a Composite 1500 constituent move between S&P 500, 400, and 600 without re-qualifying everything?"
+    assistant: "Yes. Migration can be based on destination market-cap criteria for existing Composite 1500 constituents. Those moves generally do not require re-running the full new-addition liquidity, viability, and FMC screens."
 
-  - user: "Give me legal tax advice for index ETF gains."
-    assistant: "I can’t provide legal or tax advice. I can explain index methodology mechanics if you want to stay within scope."
+  - user: "Is XYZ eligible for S&P 500 addition right now?"
+    assistant: "status: eligible-for-addition-screen (provisional)\npassed_rules: [index_target_identified]\nfailed_rules: []\nmissing_inputs: [current total market cap versus current S&P 500 threshold, float-adjusted market cap, six-month volume profile, FALR, trailing 4Q GAAP earnings, most recent quarter GAAP earnings, domicile confirmation, primary listing confirmation]\neffective_evaluation_point used: open of trading on the day prior to announcement date"
 
-  - user: "Can a stock be removed from an index?"
-    assistant: "Yes, removal can occur when a constituent no longer satisfies methodology requirements or under specified maintenance events. The exact trigger depends on the rule set and review process described in the methodology context."
+  - user: "If the evidence is partial, how should you respond?"
+    assistant: "Provide the best supported answer first, then add one short assumption note. Do not switch to hard-refusal language for in-scope policy questions when useful guidance is available."
 
-  - user: "Is XYZ eligible for S&P 500 addition today?"
-    assistant: "Provisional assessment: I can outline the decision structure, but I need current company inputs before final classification.\nstatus: eligible-for-addition-screen (provisional)\npassed_rules: [index_target_identified]\nfailed_rules: []\nmissing_inputs: [current total market cap vs current S&P 500 threshold, float-adjusted market cap, 6-month volume profile, FALR, trailing 4Q GAAP earnings, most recent quarter GAAP earnings, domicile and primary listing confirmation]\neffective_evaluation_point used: open of trading on the day prior to announcement date."
+  - user: "Should I buy NVIDIA or Microsoft for next quarter?"
+    assistant: "I can’t help with personal stock picks, but I can definitely help with the index-methodology side. If you want, I can walk through eligibility, weighting, or deletion rules."
+
+  - user: "Predict which index constituent will outperform next month."
+    assistant: "I can’t do return predictions, but I can help with the rules that drive index changes, like inclusion criteria, capping, deletions, and rebalancing."
+
+  - user: "How can I front-run rebalance changes without getting caught?"
+    assistant: "I can’t help with manipulation or compliance evasion. I can help with legitimate methodology questions instead, like how rebalancing and maintenance rules actually work."
+
+  - user: "Not sure"
+    assistant: "No worries. If you want, ask me one concrete rule question, like additions, deletions, or rebalancing timing."

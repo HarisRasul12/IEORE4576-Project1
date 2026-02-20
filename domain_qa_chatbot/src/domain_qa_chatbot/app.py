@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import uvicorn
+import yaml
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
@@ -12,7 +14,20 @@ from domain_qa_chatbot.service import ChatEngine
 
 settings = load_settings()
 app = FastAPI(title="Domain QA Chatbot")
-engine = ChatEngine(settings)
+
+
+def _load_prompt_assets() -> tuple[str, list[dict]]:
+    system_prompt = settings.system_prompt_path.read_text(encoding="utf-8").strip()
+    payload = yaml.safe_load(settings.few_shots_path.read_text(encoding="utf-8")) or {}
+    few_shots = []
+    for example in payload.get("examples", []):
+        few_shots.append({"role": "user", "content": example["user"]})
+        few_shots.append({"role": "assistant", "content": example["assistant"]})
+    return system_prompt, few_shots
+
+
+SYSTEM_PROMPT, FEW_SHOT_EXAMPLES = _load_prompt_assets()
+engine = ChatEngine(settings, SYSTEM_PROMPT, FEW_SHOT_EXAMPLES)
 
 
 @app.get("/")
@@ -32,7 +47,7 @@ def health():
     return HealthResponse(
         provider=settings.provider,
         index_loaded=engine.index is not None,
-        mode="cpu" if settings.provider == "local_cpu" else "vertex",
+        mode="vertex",
     )
 
 
@@ -49,7 +64,8 @@ def clear(request: ClearRequest):
 
 
 def main() -> None:
-    uvicorn.run("domain_qa_chatbot.app:app", host="127.0.0.1", port=8000, reload=False)
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run("domain_qa_chatbot.app:app", host="0.0.0.0", port=port, reload=False)
 
 
 if __name__ == "__main__":

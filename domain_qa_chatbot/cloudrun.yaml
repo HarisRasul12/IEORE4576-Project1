@@ -8,8 +8,6 @@ spec:
       containers:
         - image: REGION-docker.pkg.dev/PROJECT_ID/REPO/domain-qa-chatbot:latest
           env:
-            - name: CHATBOT_PROVIDER
-              value: vertex
             - name: VERTEX_MODEL
               value: vertex_ai/gemini-2.0-flash-lite
           ports:
