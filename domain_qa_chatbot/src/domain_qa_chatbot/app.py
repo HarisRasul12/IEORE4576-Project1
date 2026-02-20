@@ -33,13 +33,28 @@ engine = ChatEngine(settings, SYSTEM_PROMPT, FEW_SHOT_EXAMPLES)
 @app.get("/")
 def index():
     path = Path(__file__).resolve().parent / "web" / "index.html"
-    return FileResponse(path)
+    return FileResponse(
+        path,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
 
 
 @app.get("/web/app.js")
 def web_js():
     path = Path(__file__).resolve().parent / "web" / "app.js"
-    return FileResponse(path, media_type="application/javascript")
+    return FileResponse(
+        path,
+        media_type="application/javascript",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
 
 
 @app.get("/health", response_model=HealthResponse)

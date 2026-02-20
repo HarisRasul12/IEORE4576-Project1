@@ -1,26 +1,41 @@
 from __future__ import annotations
 
+import re
 import uuid
 
 from domain_qa_chatbot.config import Settings
+from domain_qa_chatbot.constituents.store import Sp500ConstituentsStore
 from domain_qa_chatbot.llm.providers import make_provider
 from domain_qa_chatbot.retrieval.index import RetrievalIndex
 from domain_qa_chatbot.safety.backstop import classify_user_query
 
 
 class ChatEngine:
+    OTHER_INDEX_CONSTITUENT_MESSAGE = (
+        "Constituent data for other indices is not publicly available in this app dataset."
+    )
+
     def __init__(self, settings: Settings, system_prompt: str, few_shots: list[dict]):
         self.settings = settings
         self.sessions: dict[str, list[dict]] = {}
         self.provider = make_provider(settings.vertex_model)
         self.system_prompt = system_prompt.strip()
         self.few_shots = few_shots
+        self.constituents = Sp500ConstituentsStore(
+            settings.sp500_csv_path,
+            max_display=settings.sp500_max_display,
+        )
 
         self.index: RetrievalIndex | None = None
         try:
             self.index = RetrievalIndex.load(settings.chunks_path, settings.tfidf_path)
         except Exception:
             self.index = None
+
+    def _store_turn(self, session_id: str, user_text: str, answer_text: str) -> None:
+        history = self.sessions.get(session_id, [])
+        updated_history = [*history, {"role": "user", "content": user_text}, {"role": "assistant", "content": answer_text}]
+        self.sessions[session_id] = updated_history[-12:]
 
     @staticmethod
     def _is_add_delete_policy_query(text: str) -> bool:
@@ -64,6 +79,425 @@ class ChatEngine:
                 "ticker",
             ]
         )
+
+    @staticmethod
+    def _is_other_index_constituent_query(text: str) -> bool:
+        q = text.lower()
+        methodology_context_markers = [
+            "migrate",
+            "migration",
+            "eligibility",
+            "addition",
+            "deletion",
+            "screen",
+            "criteria",
+            "rebalancing",
+            "methodology",
+            "policy",
+        ]
+        if any(marker in q for marker in methodology_context_markers):
+            return False
+
+        index_terms = [
+            "nasdaq",
+            "nasdaq-100",
+            "ndx",
+            "dow",
+            "djia",
+            "russell",
+            "ftse",
+            "nikkei",
+            "stoxx",
+            "dax",
+            "cac",
+            "tsx",
+            "sensex",
+            "s&p 400",
+            "s&p 600",
+            "s&p midcap",
+            "s&p smallcap",
+            "composite 1500",
+            "total market index",
+            "tmi",
+        ]
+        asks_constituents = any(
+            token in q
+            for token in [
+                "constituents",
+                "members",
+                "stocks",
+                "companies",
+                "names",
+                "top",
+                "rank",
+                "lowest",
+                "highest",
+            ]
+        )
+        mentions_other_index = any(token in q for token in index_terms)
+        mentions_sp_numeric_other = bool(
+            re.search(r"\bs&p\s*(\d{2,4})\b", q) and not re.search(r"\bs&p\s*500\b", q)
+        ) or bool(re.search(r"\bsp(\d{2,4})\b", q) and "sp500" not in q)
+        mentions_sp500 = bool(re.search(r"\bs&p\s*500\b|\bsp500\b|\bs&p500\b", q))
+        return (mentions_other_index or mentions_sp_numeric_other) and asks_constituents and not mentions_sp500
+
+    @staticmethod
+    def _is_sp500_constituent_list_query(text: str) -> bool:
+        q = text.lower()
+        methodology_context_markers = [
+            "migrate",
+            "migration",
+            "eligibility",
+            "addition",
+            "deletion",
+            "screen",
+            "criteria",
+            "rebalancing",
+            "methodology",
+            "policy",
+        ]
+        if any(marker in q for marker in methodology_context_markers):
+            return False
+
+        mentions_sp500 = bool(re.search(r"\bs&p\s*500\b|\bsp500\b|\bs&p500\b", q))
+        asks_list = any(
+            token in q
+            for token in [
+                "constituents",
+                "members",
+                "member list",
+                "stocks in",
+                "companies in",
+                "names in",
+                "what is in",
+                "what's in",
+                "what are in",
+                "show me",
+                "list",
+                "all",
+            ]
+        )
+        return mentions_sp500 and asks_list
+
+    @staticmethod
+    def _is_top_member_query(text: str) -> bool:
+        q = text.lower()
+        return any(
+            phrase in q
+            for phrase in [
+                "top member",
+                "top name",
+                "top constituent",
+                "first constituent",
+                "first member",
+                "highest constituent",
+                "largest constituent",
+            ]
+        )
+
+    @staticmethod
+    def _is_sector_count_query(text: str) -> bool:
+        q = text.lower()
+        mentions_sp500 = bool(re.search(r"\bs&p\s*500\b|\bsp500\b|\bs&p500\b", q))
+        sector_terms = [
+            "sector",
+            "technology",
+            "tech",
+            "healthcare",
+            "health care",
+            "industrials",
+            "financial",
+            "consumer",
+            "utilities",
+            "energy",
+            "real estate",
+            "materials",
+            "communication",
+        ]
+        return "how many" in q and any(term in q for term in sector_terms) and mentions_sp500
+
+    @staticmethod
+    def _is_exchange_lookup_query(text: str) -> bool:
+        q = text.lower()
+        return "exchange" in q and any(
+            p in q
+            for p in [
+                "belongs to",
+                "belong to",
+                "listed on",
+                "trades on",
+                "trade on",
+                "exchange does",
+            ]
+        )
+
+    @staticmethod
+    def _is_membership_query(text: str) -> bool:
+        q = text.lower()
+        if any(p in q for p in ["top member", "top constituent", "first member", "first constituent"]):
+            return False
+        return bool(
+            re.search(r"\bis\s+.+\s+in\s+(?:the\s+)?s&p\s*500\b", q)
+            or re.search(r"\bdoes\s+.+\s+belong\s+to\s+(?:the\s+)?s&p\s*500\b", q)
+            or re.search(r"\bis\s+.+\s+currently\s+in\s+(?:the\s+)?s&p\s*500\b", q)
+            or re.search(r"\bis\s+.+\s+part\s+of\s+(?:the\s+)?s&p\s*500\b", q)
+            or re.search(r"\bis\s+.+\s+member\s+of\s+(?:the\s+)?s&p\s*500\b", q)
+            or ("constituent" in q and "s&p" in q and "is" in q)
+        )
+
+    @staticmethod
+    def _is_rank_lookup_query(text: str) -> bool:
+        q = text.lower()
+        has_rank_language = any(
+            phrase in q
+            for phrase in [
+                "lowest rank",
+                "highest rank",
+                "lowest ranked",
+                "highest ranked",
+                "bottom rank",
+                "last rank",
+                "rank of",
+                "position of",
+                "where is",
+                "what rank",
+            ]
+        )
+        has_ordinal_rank_language = bool(
+            re.search(r"\b\d{1,3}(?:st|nd|rd|th)\s+(?:stock|member|constituent|name|company)\b", q)
+            or re.search(r"\b(?:stock|member|constituent|name|company)\s+number\s+\d{1,3}\b", q)
+            or re.search(r"\bwhat\s+is\s+the\s+\d{1,3}(?:st|nd|rd|th)\b", q)
+        )
+        mentions_sp500 = bool(re.search(r"\bs&p\s*500\b|\bsp500\b|\bs&p500\b", q))
+        return (has_rank_language or has_ordinal_rank_language) and mentions_sp500
+
+    @staticmethod
+    def _asks_for_all_constituents(text: str) -> bool:
+        q = text.lower()
+        return "all" in q and any(token in q for token in ["constituent", "members", "stocks", "companies", "names"])
+
+    @staticmethod
+    def _requested_constituent_count(text: str) -> int | None:
+        q = text.lower()
+        patterns = [
+            r"\b(?:show\s+(?:me\s+)?(?:the\s+)?)?top\s+(\d{1,3})\b",
+            r"\btop\s+(\d{1,3})\s+(?:names|members|constituents|stocks|companies)\b",
+            r"\bfirst\s+(\d{1,3})\s+(?:names|members|constituents|stocks|companies)\b",
+            r"\bshow\s+(?:me\s+)?(\d{1,3})\s+(?:names|members|constituents|stocks|companies)\b",
+            r"\blist\s+(\d{1,3})\s+(?:names|members|constituents|stocks|companies)\b",
+            r"\bgive\s+(?:me\s+)?(\d{1,3})\s+(?:names|members|constituents|stocks|companies)\b",
+        ]
+        for pattern in patterns:
+            match = re.search(pattern, q)
+            if match:
+                try:
+                    value = int(match.group(1))
+                except ValueError:
+                    continue
+                if value > 0:
+                    return value
+        return None
+
+    @staticmethod
+    def _is_short_constituent_followup_query(text: str) -> bool:
+        q = text.lower().strip()
+        if not q:
+            return False
+        if not re.search(r"\btop\s+\d{1,3}\b", q):
+            return False
+        blockers = [
+            "sector",
+            "industry",
+            "rule",
+            "criteria",
+            "weight",
+            "return",
+            "forecast",
+            "buy",
+            "sell",
+            "deletion",
+            "addition",
+            "eligibility",
+        ]
+        return not any(token in q for token in blockers)
+
+    def _is_constituent_data_query(self, text: str) -> bool:
+        return any(
+            [
+                self._is_sp500_constituent_list_query(text),
+                self._is_top_member_query(text),
+                self._is_sector_count_query(text),
+                self._is_exchange_lookup_query(text),
+                self._is_membership_query(text),
+                self._is_rank_lookup_query(text),
+                self._is_short_constituent_followup_query(text),
+            ]
+        )
+
+    def _constituents_unavailable_message(self) -> str:
+        return (
+            "I couldn't access the current S&P 500 constituent list right now. "
+            "Please refresh the local constituent source file and try again."
+        )
+
+    @staticmethod
+    def _constituent_not_found_message(label: str) -> str:
+        normalized = label.strip()
+        if re.fullmatch(r"[A-Za-z]{1,5}(?:-[A-Za-z]{1,2})?", normalized):
+            normalized = normalized.upper()
+        return (
+            f"I could not find `{normalized}` in the current S&P 500 constituent list. "
+            "It is probably not included in the latest list I am currently updated with."
+        )
+
+    def _constituent_list_answer(self, user_text: str) -> str:
+        requested = self._requested_constituent_count(user_text)
+        requested_count = requested if requested is not None else self.settings.sp500_max_display
+        display_count = min(requested_count, self.settings.sp500_max_display)
+        members = self.constituents.top_members(limit=display_count)
+        if not members:
+            return self._constituents_unavailable_message()
+        lines = [
+            f"Here are the first {len(members)} S&P 500 constituents from the current constituent snapshot (row-order ranked):"
+        ]
+        for idx, rec in enumerate(members, start=1):
+            lines.append(f"{idx}. {rec.display_name} ({rec.symbol})")
+        if requested is None or requested > self.settings.sp500_max_display or self._asks_for_all_constituents(user_text):
+            lines.append(
+                f"Display note: I’m limiting output to {self.settings.sp500_max_display} names for readability."
+            )
+        return "\n".join(lines)
+
+    def _handle_constituent_query(self, user_text: str) -> tuple[str, str]:
+        if not self.constituents.is_available:
+            return self._constituents_unavailable_message(), "in_scope"
+
+        if self._is_other_index_constituent_query(user_text):
+            return self.OTHER_INDEX_CONSTITUENT_MESSAGE, "oos"
+
+        if self._is_sector_count_query(user_text):
+            sector, count = self.constituents.count_by_sector(user_text)
+            if not sector:
+                return (
+                    "I can count constituents by sector, but I couldn’t identify the sector name in your question.",
+                    "in_scope",
+                )
+            return (
+                f"There are {count} {sector} companies in the current S&P 500 constituent list.",
+                "in_scope",
+            )
+
+        if self._is_top_member_query(user_text):
+            record = self.constituents.top_member()
+            if record is None:
+                return self._constituents_unavailable_message(), "in_scope"
+            return (
+                f"The top S&P 500 member in the current snapshot (row-order ranking) is "
+                f"{record.display_name} ({record.symbol}).",
+                "in_scope",
+            )
+
+        if self._is_rank_lookup_query(user_text):
+            lowered = user_text.lower()
+            position = self.constituents.position_lookup(user_text)
+            if position is not None:
+                record = self.constituents.member_at_position(position)
+                if record is None:
+                    total = self.constituents.total_count
+                    return (
+                        f"I can check exact positions in the S&P 500 list. Position {position} is outside the current range (1-{total}).",
+                        "in_scope",
+                    )
+                return (
+                    f"The stock at position {position} in the current S&P 500 constituent list is "
+                    f"{record.display_name} ({record.symbol}).",
+                    "in_scope",
+                )
+            if any(token in lowered for token in ["lowest", "bottom", "last"]):
+                record, rank = self.constituents.lowest_member()
+                if record is None:
+                    return self._constituents_unavailable_message(), "in_scope"
+                return (
+                    f"The lowest-ranked member in the current S&P 500 constituent list is "
+                    f"{record.display_name} ({record.symbol}) at position {rank}.",
+                    "in_scope",
+                )
+            if any(token in lowered for token in ["highest", "top", "first"]):
+                record = self.constituents.top_member()
+                if record is None:
+                    return self._constituents_unavailable_message(), "in_scope"
+                return (
+                    f"The highest-ranked member in the current S&P 500 constituent list is "
+                    f"{record.display_name} ({record.symbol}) at position 1.",
+                    "in_scope",
+                )
+
+            label, rank, record = self.constituents.rank_lookup(user_text)
+            if not label:
+                return (
+                    "I can check ranking position if you include a ticker or company name in your question.",
+                    "in_scope",
+                )
+            if rank is None or record is None:
+                return (self._constituent_not_found_message(label), "in_scope")
+            return (
+                f"{record.display_name} ({record.symbol}) is at position {rank} "
+                "in the current S&P 500 constituent list.",
+                "in_scope",
+            )
+
+        if self._is_exchange_lookup_query(user_text):
+            symbol, exchange = self.constituents.exchange_for_symbol(user_text)
+            if not symbol:
+                return (
+                    "I can check exchange membership if you include a ticker symbol, for example `AAPL`.",
+                    "in_scope",
+                )
+            if not exchange:
+                return (self._constituent_not_found_message(symbol), "in_scope")
+            return (
+                f"{symbol} belongs to exchange `{exchange}` in the current S&P 500 constituent list.",
+                "in_scope",
+            )
+
+        if self._is_membership_query(user_text):
+            label, present, record = self.constituents.membership_check(user_text)
+            if not label:
+                return (
+                    "I can check S&P 500 membership, but I need a ticker or company name in your question.",
+                    "in_scope",
+                )
+            if present and record is not None:
+                return (
+                    f"Yes. {record.display_name} ({record.symbol}) is in the current S&P 500 constituent list.",
+                    "in_scope",
+                )
+            return (self._constituent_not_found_message(label), "in_scope")
+
+        if self._is_sp500_constituent_list_query(user_text) or self._asks_for_all_constituents(user_text):
+            return self._constituent_list_answer(user_text), "in_scope"
+
+        return self._constituent_list_answer(user_text), "in_scope"
+
+    @staticmethod
+    def _strip_meta_artifacts(answer: str) -> str:
+        text = (answer or "").strip()
+        if not text:
+            return text
+
+        mode_line = re.compile(r"^\s*(?:in_scope|oos|safety)\s*(?:\|.*)?\s*$", re.IGNORECASE)
+        citation_line = re.compile(
+            r"^\s*(?:sec\d+_chunk\d+\s*\([0-9.]+\)\s*,?\s*)+$",
+            re.IGNORECASE,
+        )
+        cleaned_lines = []
+        for line in text.splitlines():
+            if mode_line.match(line):
+                continue
+            if citation_line.match(line):
+                continue
+            cleaned_lines.append(line)
+        return "\n".join(cleaned_lines).strip()
 
     @staticmethod
     def _contains_refusal_language(answer: str) -> bool:
@@ -224,7 +658,7 @@ class ChatEngine:
         knowledge_policy = (
             "If retrieved context is partial, you may use broader index-methodology knowledge. "
             "Label non-retrieved claims as 'General knowledge'. "
-            "Do not fabricate specific numeric rules."
+            "Keep specific numeric rules grounded in retrieved evidence."
             if self.settings.vertex_allow_general_knowledge
             else "Use retrieved context only."
         )
@@ -261,6 +695,8 @@ class ChatEngine:
 
         conversational = self._conversational_reply(message)
         if conversational is not None:
+            conversational = self._strip_meta_artifacts(conversational)
+            self._store_turn(sid, message, conversational)
             return {
                 "answer": conversational,
                 "session_id": sid,
@@ -270,16 +706,41 @@ class ChatEngine:
 
         check = classify_user_query(message)
         if check.mode in {"oos", "safety"}:
+            safe_answer = self._strip_meta_artifacts(check.fallback_answer or "")
+            self._store_turn(sid, message, safe_answer)
             return {
-                "answer": check.fallback_answer,
+                "answer": safe_answer,
                 "session_id": sid,
                 "citations": [],
                 "mode": check.mode,
             }
 
-        if self.index is None:
+        if self._is_other_index_constituent_query(message):
+            answer = self._strip_meta_artifacts(self.OTHER_INDEX_CONSTITUENT_MESSAGE)
+            self._store_turn(sid, message, answer)
             return {
-                "answer": "Retrieval artifacts are missing. Run `uv run ingest` and ask again.",
+                "answer": answer,
+                "session_id": sid,
+                "citations": [],
+                "mode": "oos",
+            }
+
+        if self._is_constituent_data_query(message):
+            answer, mode = self._handle_constituent_query(message)
+            answer = self._strip_meta_artifacts(answer)
+            self._store_turn(sid, message, answer)
+            return {
+                "answer": answer,
+                "session_id": sid,
+                "citations": [],
+                "mode": mode,
+            }
+
+        if self.index is None:
+            answer = self._strip_meta_artifacts("Retrieval artifacts are missing. Run `uv run ingest` and ask again.")
+            self._store_turn(sid, message, answer)
+            return {
+                "answer": answer,
                 "session_id": sid,
                 "citations": [],
                 "mode": "in_scope",
@@ -328,12 +789,12 @@ class ChatEngine:
             )
 
         answer = self._de_roboticize(answer)
+        answer = self._strip_meta_artifacts(answer)
 
         if query_mode == "ticker_decision":
             answer = self._ensure_ticker_decision_fields(answer)
 
-        updated_history = [*history, {"role": "user", "content": message}, {"role": "assistant", "content": answer}]
-        self.sessions[sid] = updated_history[-12:]
+        self._store_turn(sid, message, answer)
 
         citations = [
             {"chunk_id": c.chunk_id, "score": round(s, 4), "section": c.section}

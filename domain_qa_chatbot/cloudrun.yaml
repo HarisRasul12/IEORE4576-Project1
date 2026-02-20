@@ -10,5 +10,11 @@ spec:
           env:
             - name: VERTEX_MODEL
               value: vertex_ai/gemini-2.0-flash-lite
+            - name: DOMAIN_QA_PROJECT_ROOT
+              value: /app
+            - name: SP500_CSV_PATH
+              value: /app/data/raw/sp500_companies.csv
+            - name: METHODOLOGY_PDF_PATH
+              value: /app/data/raw/methodology-sp-us-indices.pdf
           ports:
             - containerPort: 8080

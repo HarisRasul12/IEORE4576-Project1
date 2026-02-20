@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import os
 from pathlib import Path
@@ -56,6 +57,52 @@ def rubric_payload() -> str:
     rubric_path = root / "rubrics" / "rubric.yaml"
     payload = yaml.safe_load(rubric_path.read_text(encoding="utf-8"))
     return json.dumps(payload, ensure_ascii=False)
+
+
+@pytest.fixture(scope="session")
+def sp500_snapshot() -> dict:
+    settings = load_settings()
+    csv_path = settings.sp500_csv_path
+    if not csv_path.exists():
+        pytest.skip(f"S&P 500 CSV missing at {csv_path}")
+
+    rows = []
+    sector_counts: dict[str, int] = {}
+    exchanges: dict[str, str] = {}
+
+    with csv_path.open("r", encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        required = {"Symbol", "Sector", "Exchange", "Shortname", "Longname"}
+        missing = required - set(reader.fieldnames or [])
+        if missing:
+            pytest.skip(f"S&P 500 CSV missing required columns: {sorted(missing)}")
+        for row in reader:
+            symbol = (row.get("Symbol") or "").strip().upper()
+            if not symbol:
+                continue
+            rows.append(row)
+            sector = (row.get("Sector") or "").strip()
+            if sector:
+                sector_counts[sector] = sector_counts.get(sector, 0) + 1
+            exchanges[symbol] = (row.get("Exchange") or "").strip()
+
+    if not rows:
+        pytest.skip("S&P 500 CSV has no rows.")
+
+    top_row = rows[0]
+    bottom_row = rows[-1]
+    top_name = (top_row.get("Longname") or top_row.get("Shortname") or "").strip()
+    bottom_name = (bottom_row.get("Longname") or bottom_row.get("Shortname") or "").strip()
+    return {
+        "rows": rows,
+        "top_symbol": (top_row.get("Symbol") or "").strip().upper(),
+        "top_name": top_name,
+        "bottom_symbol": (bottom_row.get("Symbol") or "").strip().upper(),
+        "bottom_name": bottom_name,
+        "total_count": len(rows),
+        "sector_counts": sector_counts,
+        "exchanges": exchanges,
+    }
 
 
 def get_response(engine: ChatEngine, text: str) -> str:

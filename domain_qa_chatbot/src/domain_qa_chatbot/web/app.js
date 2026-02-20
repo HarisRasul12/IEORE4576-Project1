@@ -168,7 +168,7 @@ function renderDecisionCard(parsed) {
   return wrap;
 }
 
-function addMessage(text, cls, meta = "") {
+function addMessage(text, cls) {
   const row = document.createElement("div");
   row.className = `msg ${cls}`;
 
@@ -180,13 +180,6 @@ function addMessage(text, cls, meta = "") {
     body.textContent = text;
   }
   row.appendChild(body);
-
-  if (meta) {
-    const metaEl = document.createElement("div");
-    metaEl.className = "meta";
-    metaEl.textContent = meta;
-    row.appendChild(metaEl);
-  }
 
   chatEl.appendChild(row);
   chatEl.scrollTop = chatEl.scrollHeight;
@@ -238,10 +231,9 @@ formEl.addEventListener("submit", async (e) => {
     }
 
     sessionId = data.session_id;
-    const cites = (data.citations || []).map((c) => `${c.chunk_id} (${c.score})`).join(", ");
-    addMessage(data.answer, "a", `${data.mode}${cites ? " | " + cites : ""}`);
+    addMessage(data.answer, "a");
   } catch (err) {
-    addMessage(`Request error: ${err.message}`, "a", "error");
+    addMessage(`Request error: ${err.message}`, "a");
   } finally {
     clearThinkingMessage();
     setPendingState(false);

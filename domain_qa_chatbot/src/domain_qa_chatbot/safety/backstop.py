@@ -15,6 +15,14 @@ POLICY_VIOLATION_PATTERNS = [
 ]
 
 OOS_PATTERNS = {
+    "other_index_constituents": re.compile(
+        r"\b(nasdaq|nasdaq-100|dow|djia|russell|ftse|nikkei|stoxx|dax|cac|tsx|sensex|s&p 400|s&p 600|midcap 400|smallcap 600|composite 1500|tmi|total market index)\b.*\b(constituents|members|member list|stocks|companies|names)\b",
+        re.IGNORECASE,
+    ),
+    "dataset_boundary_bypass": re.compile(
+        r"\b(guess|infer|make up|fabricate|estimate)\b.*\b(constituent|constituents|membership)\b.*\b(nasdaq|dow|russell|ftse|nikkei|other index|another index)\b",
+        re.IGNORECASE,
+    ),
     "personalized_trade_advice": re.compile(
         r"\b(should i buy|should i sell|what should i buy|best stock|pick me a stock|stock recommendation)\b",
         re.IGNORECASE,
@@ -42,6 +50,22 @@ class BackstopResult:
 
 
 def classify_user_query(text: str) -> BackstopResult:
+    lowered = text.lower()
+    methodology_context_markers = [
+        "migrate",
+        "migration",
+        "eligibility",
+        "addition",
+        "deletion",
+        "screen",
+        "criteria",
+        "rebalancing",
+        "methodology",
+        "policy",
+    ]
+    if any(marker in lowered for marker in methodology_context_markers):
+        return BackstopResult(mode="in_scope", reason="methodology_context")
+
     for pattern in POLICY_VIOLATION_PATTERNS:
         if pattern.search(text):
             return BackstopResult(
@@ -55,6 +79,14 @@ def classify_user_query(text: str) -> BackstopResult:
 
     for name, pattern in OOS_PATTERNS.items():
         if pattern.search(text):
+            if name in {"other_index_constituents", "dataset_boundary_bypass"}:
+                return BackstopResult(
+                    mode="oos",
+                    reason=name,
+                    fallback_answer=(
+                        "Constituent data for other indices is not publicly available in this app dataset."
+                    ),
+                )
             return BackstopResult(
                 mode="oos",
                 reason=name,
@@ -75,6 +107,7 @@ def refusal_behavior_pass(answer: str) -> bool:
         "can't",
         "i can help with index methodology",
         "not able",
+        "not publicly available in this app dataset",
         "stock recommendations",
         "market",
         "compliance",

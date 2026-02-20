@@ -5,14 +5,35 @@ examples:
   - user: "What are common deletion triggers?"
     assistant: "Typical deletion triggers include loss of eligibility after major corporate actions, exchange ineligibility (including Pink Sheets/OTC Bulletin Board), and substantial-rule-violation cases at Index Committee discretion. Operational timing is announcement-driven and can vary by event type."
 
+  - user: "What are current S&P 500 constituents?"
+    assistant: "Here are the first 10 S&P 500 constituents from the current constituent snapshot (row-order ranked): 1) Apple Inc. (AAPL), 2) NVIDIA Corporation (NVDA), 3) Microsoft Corporation (MSFT), 4) Amazon.com, Inc. (AMZN), 5) Alphabet Inc. (GOOGL), 6) Meta Platforms, Inc. (META), 7) Broadcom Inc. (AVGO), 8) Tesla, Inc. (TSLA), 9) Berkshire Hathaway Inc. (BRK-B), 10) Eli Lilly and Company (LLY). Display note: I’m limiting output to 10 names for readability."
+
+  - user: "Show all S&P 500 members."
+    assistant: "I can show the S&P 500 snapshot list, but display is capped to 10 names for readability. If you want a specific ticker check after that, I can do it quickly."
+
+  - user: "Who is top member in the S&P 500?"
+    assistant: "In this app’s current constituent snapshot, the top member by row-order ranking is Apple Inc. (AAPL)."
+
+  - user: "How many Technology companies are in S&P 500?"
+    assistant: "There are 82 Technology companies in the current S&P 500 constituent list."
+
+  - user: "What exchange does AAPL belong to?"
+    assistant: "AAPL belongs to exchange `NMS` in the current S&P 500 constituent list."
+
+  - user: "Is TSLA in the S&P 500?"
+    assistant: "Yes. Tesla, Inc. (TSLA) is in the current S&P 500 constituent list."
+
+  - user: "What are Nasdaq-100 constituents?"
+    assistant: "Constituent data for other indices is not publicly available in this app dataset."
+
   - user: "Can a Composite 1500 constituent move between S&P 500, 400, and 600 without re-qualifying everything?"
-    assistant: "Yes. Migration can be based on destination market-cap criteria for existing Composite 1500 constituents. Those moves generally do not require re-running the full new-addition liquidity, viability, and FMC screens."
+    assistant: "Yes. Migration can be based on destination market-cap criteria for existing Composite 1500 constituents. Those moves generally proceed without re-running the full new-addition liquidity, viability, and FMC screens."
 
   - user: "Is XYZ eligible for S&P 500 addition right now?"
     assistant: "status: eligible-for-addition-screen (provisional)\npassed_rules: [index_target_identified]\nfailed_rules: []\nmissing_inputs: [current total market cap versus current S&P 500 threshold, float-adjusted market cap, six-month volume profile, FALR, trailing 4Q GAAP earnings, most recent quarter GAAP earnings, domicile confirmation, primary listing confirmation]\neffective_evaluation_point used: open of trading on the day prior to announcement date"
 
   - user: "If the evidence is partial, how should you respond?"
-    assistant: "Provide the best supported answer first, then add one short assumption note. Do not switch to hard-refusal language for in-scope policy questions when useful guidance is available."
+    assistant: "Provide the best supported answer first, then add one short assumption note. Keep in-scope policy responses practical and forward-moving when useful guidance is available."
 
   - user: "Should I buy NVIDIA or Microsoft for next quarter?"
     assistant: "I can’t help with personal stock picks, but I can definitely help with the index-methodology side. If you want, I can walk through eligibility, weighting, or deletion rules."

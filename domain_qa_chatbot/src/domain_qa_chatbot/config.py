@@ -13,9 +13,13 @@ class Settings:
     top_k: int
     candidate_k: int
     vertex_allow_general_knowledge: bool
+    sp500_max_display: int
 
     @property
     def data_raw_pdf(self) -> Path:
+        override = os.getenv("METHODOLOGY_PDF_PATH")
+        if override:
+            return Path(override).expanduser().resolve()
         return self.project_root / "data" / "raw" / "methodology-sp-us-indices.pdf"
 
     @property
@@ -34,9 +38,28 @@ class Settings:
     def few_shots_path(self) -> Path:
         return self.project_root / "src" / "domain_qa_chatbot" / "prompt" / "few_shots.yaml"
 
+    @property
+    def sp500_csv_path(self) -> Path:
+        override = os.getenv("SP500_CSV_PATH")
+        if override:
+            return Path(override).expanduser().resolve()
+        return self.project_root / "data" / "raw" / "sp500_companies.csv"
+
 
 def load_settings() -> Settings:
-    root = Path(__file__).resolve().parents[2]
+    configured_root = os.getenv("DOMAIN_QA_PROJECT_ROOT")
+    if configured_root:
+        root = Path(configured_root).expanduser().resolve()
+    else:
+        module_root = Path(__file__).resolve().parents[2]
+        cwd_root = Path.cwd().resolve()
+        candidates = [cwd_root, module_root]
+        root = cwd_root
+        for candidate in candidates:
+            if (candidate / "data" / "raw" / "methodology-sp-us-indices.pdf").exists():
+                root = candidate
+                break
+
     allow_general = os.getenv("VERTEX_ALLOW_GENERAL_KNOWLEDGE", "true").strip().lower() in {
         "1",
         "true",
@@ -50,4 +73,5 @@ def load_settings() -> Settings:
         top_k=int(os.getenv("RETRIEVAL_TOP_K", "12")),
         candidate_k=int(os.getenv("RETRIEVAL_CANDIDATE_K", "50")),
         vertex_allow_general_knowledge=allow_general,
+        sp500_max_display=int(os.getenv("SP500_MAX_DISPLAY", "10")),
     )
