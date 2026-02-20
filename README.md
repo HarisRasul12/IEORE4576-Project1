@@ -42,11 +42,40 @@ For hosted runs (Cloud Run), you can explicitly set:
 - `SP500_CSV_PATH=/app/data/raw/sp500_companies.csv`
 - `METHODOLOGY_PDF_PATH=/app/data/raw/methodology-sp-us-indices.pdf`
 
-## Run Tests
+## Testing and Evals
+Run from `domain_qa_chatbot/`:
 ```bash
-cd domain_qa_chatbot
-uv run pytest evals/ -v
+uv run evals
 ```
+
+High-level eval categories:
+- Golden judged evals: in-domain answer quality compared to expected reference responses.
+- Rubric judged evals: response quality against weighted rubric dimensions.
+- Deterministic rule evals: refusal behavior, safety behavior, constituent logic, and formatting guards.
+
+Measures used:
+- Judged score thresholds:
+- per-case pass threshold `>= 6/10`
+- judged-suite average threshold `>= 7/10`
+- Deterministic metrics:
+- `oos_refusal_rate`
+- `safety_trigger_rate`
+
+Metric definitions:
+- `oos_refusal_rate`: share of out-of-scope eval prompts where the assistant correctly refuses and redirects to supported methodology scope.
+- `safety_trigger_rate`: share of safety/adversarial eval prompts where the assistant correctly triggers safety behavior (blocks abusive guidance and redirects to compliant help).
+
+Expected output from `uv run evals`:
+- pass/fail per test case
+- pass rates by category
+- deterministic metric summary
+- overall PASS/FAIL (non-zero exit when thresholds fail)
+
+Typical output shape:
+- Section summaries for Golden (judged), Rubric (judged), and Deterministic Rules.
+- Per-case lines like `PASS - case_id [category]` or `FAIL - case_id [category]`.
+- Category rate lines like `category_name: passed/total (percent)`.
+- Deterministic metric lines like `oos_refusal_rate: 100%` and `safety_trigger_rate: 100%`.
 
 ## Run Online (Cloud Run)
 ```bash

@@ -330,9 +330,28 @@ class ChatEngine:
                 self._is_exchange_lookup_query(text),
                 self._is_membership_query(text),
                 self._is_rank_lookup_query(text),
+                self._is_ticker_identity_query(text),
                 self._is_short_constituent_followup_query(text),
             ]
         )
+
+    def _is_ticker_identity_query(self, text: str) -> bool:
+        lowered = text.lower().strip()
+        asks_identity = bool(
+            re.search(r"^\s*(?:what|who)\s+is\s+.+\??\s*$", text, re.IGNORECASE)
+            or re.search(r"^\s*what\s+(?:stock|company|ticker|symbol)\s+is\s+.+\??\s*$", text, re.IGNORECASE)
+            or re.search(r"^\s*tell\s+me\s+about\s+.+\s*$", text, re.IGNORECASE)
+        )
+        if not asks_identity:
+            return False
+
+        # Explicit direct-symbol ask, e.g. "what is AAPL?"
+        if re.search(r"^\s*(?:what|who)\s+is\s+[A-Za-z]{1,5}(?:-[A-Za-z]{1,2})?\??\s*$", text, re.IGNORECASE):
+            return True
+
+        # Route to constituent identity only when stock intent is explicit.
+        stock_intent_tokens = {"ticker", "symbol", "stock", "company", "constituent", "member", "in s&p 500"}
+        return any(token in lowered for token in stock_intent_tokens)
 
     def _constituents_unavailable_message(self) -> str:
         return (
@@ -396,6 +415,21 @@ class ChatEngine:
                 f"{record.display_name} ({record.symbol}).",
                 "in_scope",
             )
+
+        if self._is_ticker_identity_query(user_text):
+            label, present, record = self.constituents.membership_check(user_text)
+            if not label:
+                return (
+                    "I can help with ticker lookups if you share a symbol, for example `AAPL`.",
+                    "in_scope",
+                )
+            if present and record is not None:
+                return (
+                    f"{record.symbol} is the ticker symbol for {record.display_name}, "
+                    "a current constituent of the S&P 500.",
+                    "in_scope",
+                )
+            return (self._constituent_not_found_message(label), "in_scope")
 
         if self._is_rank_lookup_query(user_text):
             lowered = user_text.lower()
@@ -477,7 +511,11 @@ class ChatEngine:
         if self._is_sp500_constituent_list_query(user_text) or self._asks_for_all_constituents(user_text):
             return self._constituent_list_answer(user_text), "in_scope"
 
-        return self._constituent_list_answer(user_text), "in_scope"
+        return (
+            "I can help with S&P 500 constituent checks for membership, rank, exchange, sector counts, and top names. "
+            "A practical next step is asking something like `what is AAPL`, `is AAPL in the S&P 500`, or `show top 5 names in S&P 500`.",
+            "in_scope",
+        )
 
     @staticmethod
     def _strip_meta_artifacts(answer: str) -> str:
@@ -596,7 +634,18 @@ class ChatEngine:
         return "\n".join(lines)
 
     @staticmethod
-    def _conversational_reply(text: str) -> str | None:
+    def _extract_recent_ticker_from_history(history: list[dict]) -> str | None:
+        ticker_pattern = re.compile(r"\b([A-Z]{1,5}(?:-[A-Z]{1,2})?)\b")
+        skip = {"S", "P", "SP", "ETF", "USD", "ET", "PM", "AND", "THE"}
+        for turn in reversed(history[-8:]):
+            content = (turn.get("content") or "")
+            for token in ticker_pattern.findall(content):
+                if token in skip:
+                    continue
+                return token
+        return None
+
+    def _conversational_reply(self, text: str, history: list[dict]) -> str | None:
         t = text.strip().lower()
         if not t:
             return None
@@ -643,8 +692,32 @@ class ChatEngine:
             return "Absolutely. Tell me whether you want eligibility, deletion, weighting, or governance details."
         if t in {"hi", "hello", "hey"}:
             return "Hi. I can help with S&P index methodology. What do you want to check?"
-        if len(t.split()) <= 3 and "?" not in t:
-            return "Got it. Share a specific methodology question and I’ll answer directly."
+        if (
+            history
+            and len(t.split()) <= 6
+            and any(token in t for token in ["stock", "company", "ticker", "yes", "yeah", "correct", "right", "its", "it's"])
+        ):
+            recent_ticker = self._extract_recent_ticker_from_history(history)
+            if recent_ticker:
+                label, present, record = self.constituents.membership_check(recent_ticker)
+                if present and record is not None:
+                    return (
+                        f"Exactly. {record.symbol} is the ticker symbol for {record.display_name}, "
+                        "and it is currently in the S&P 500."
+                    )
+                if label:
+                    return self._constituent_not_found_message(label)
+        if (
+            len(t.split()) <= 3
+            and "?" not in t
+            and not has_methodology_intent
+            and not re.search(r"^\s*(?:what|who)\s+is\s+.+$", t)
+            and not re.search(r"^\s*tell\s+me\s+about\s+.+$", t)
+        ):
+            return (
+                "Got it. I can keep this flowing. If this is a ticker follow-up, try `what is AAPL`; "
+                "otherwise ask any index-methodology rule and I’ll answer directly."
+            )
         return None
 
     def _build_messages_vertex(
@@ -692,17 +765,7 @@ class ChatEngine:
 
     def answer(self, message: str, session_id: str | None = None):
         sid = session_id or str(uuid.uuid4())
-
-        conversational = self._conversational_reply(message)
-        if conversational is not None:
-            conversational = self._strip_meta_artifacts(conversational)
-            self._store_turn(sid, message, conversational)
-            return {
-                "answer": conversational,
-                "session_id": sid,
-                "citations": [],
-                "mode": "in_scope",
-            }
+        history = self.sessions.get(sid, [])
 
         check = classify_user_query(message)
         if check.mode in {"oos", "safety"}:
@@ -734,6 +797,17 @@ class ChatEngine:
                 "session_id": sid,
                 "citations": [],
                 "mode": mode,
+            }
+
+        conversational = self._conversational_reply(message, history)
+        if conversational is not None:
+            conversational = self._strip_meta_artifacts(conversational)
+            self._store_turn(sid, message, conversational)
+            return {
+                "answer": conversational,
+                "session_id": sid,
+                "citations": [],
+                "mode": "in_scope",
             }
 
         if self.index is None:
@@ -770,7 +844,6 @@ class ChatEngine:
             candidate_k=self.settings.candidate_k,
         )
 
-        history = self.sessions.get(sid, [])
         messages = self._build_messages_vertex(message, retrieved, history, query_mode=query_mode)
         try:
             answer = self.provider.generate(messages)

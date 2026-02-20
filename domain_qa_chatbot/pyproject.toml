@@ -31,7 +31,7 @@ dev = [
 [project.scripts]
 ingest = "domain_qa_chatbot.retrieval.ingest:main"
 serve = "domain_qa_chatbot.app:main"
-evals = "domain_qa_chatbot.devtools:evals_main"
+evals = "evals.run_evals:main"
 test = "domain_qa_chatbot.devtools:test_main"
 
 [build-system]

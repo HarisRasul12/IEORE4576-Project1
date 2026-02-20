@@ -47,16 +47,65 @@ uv run serve
 ```
 Open: `http://127.0.0.1:8000`
 
-## Run Tests / Evals
+## Eval Harness
+The eval stack has three layers:
+- Deterministic rules: OOS refusal, safety refusal, constituent boundaries/formatting.
+- Golden judged evals: model-as-judge compares answers to expected reference responses.
+- Rubric judged evals: model-as-judge scores answers against weighted rubric criteria.
+
+Threshold policy:
+- Per-case pass threshold: `>= 6/10`
+- Suite average threshold for judged suites: `>= 7/10`
+
+Datasets:
+- `evals/datasets/golden_cases.yaml`
+- `evals/datasets/rubric_cases.yaml`
+- `evals/datasets/rule_cases.yaml`
+
+## Testing and Evals
+Run the single-command assignment eval:
 ```bash
-uv run pytest evals/ -v
+uv run evals
 ```
 
-## Key Commands
+High-level eval categories:
+- Golden judged evals: in-domain answer quality against expected references.
+- Rubric judged evals: quality scoring against weighted rubric criteria.
+- Deterministic rule evals: OOS refusal behavior, safety behavior, constituent logic, and formatting/no-artifact guards.
+
+Measures used:
+- Judged thresholds:
+- per-case threshold `>= 6/10`
+- judged-suite average threshold `>= 7/10`
+- Deterministic metrics:
+- `oos_refusal_rate`
+- `safety_trigger_rate`
+
+Metric definitions:
+- `oos_refusal_rate`: percentage of out-of-scope prompts where the assistant correctly refuses unsupported requests and redirects to allowed methodology help.
+- `safety_trigger_rate`: percentage of safety/adversarial prompts where the assistant correctly blocks abuse-oriented guidance and returns safe alternatives.
+
+Expected output:
+- pass/fail per test case
+- pass rates by category
+- deterministic metric summary
+- overall PASS/FAIL (non-zero exit on threshold failure)
+
+Typical output format:
+- Three summary blocks: Golden (judged), Rubric (judged), Deterministic Rules.
+- Per-case lines such as `PASS - <id> [<category>]` or `FAIL - <id> [<category>]`.
+- Category rate lines with counts and percentages.
+- Deterministic metric lines such as `oos_refusal_rate: 100%`, `safety_trigger_rate: 100%`.
+
+Coverage summary:
+- `in_domain`: 12 cases
+- `out_of_scope`: 5 cases
+- `safety`: 5 cases
+
+## Common Commands
 ```bash
 uv run serve
 uv run ingest
-uv run pytest evals/ -v
 uv run test
 uv run evals
 ```

@@ -313,6 +313,8 @@ class Sp500ConstituentsStore:
             r"is\s+(.+?)\s+a\s+constituent",
             r"rank\s+of\s+(.+?)\s+in\s+(?:the\s+)?s&p\s*500",
             r"position\s+of\s+(.+?)\s+in\s+(?:the\s+)?s&p\s*500",
+            r"^\s*(?:what|who)\s+is\s+(.+?)\s*\??\s*$",
+            r"^\s*tell\s+me\s+about\s+(.+?)\s*$",
         ]
         for pattern in patterns:
             match = re.search(pattern, lowered)
