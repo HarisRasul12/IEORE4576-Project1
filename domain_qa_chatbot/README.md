@@ -134,3 +134,31 @@ gcloud run deploy domain-qa-chatbot \
 - `SP500_CSV_PATH` (optional override; default points to `data/raw/sp500_companies.csv`)
 - `METHODOLOGY_PDF_PATH` (optional override for ingestion source PDF)
 - `MAAJ_JUDGE_MODEL` (default: `vertex_ai/gemini-2.0-flash-lite`)
+
+## Assignment Mapping (Brief)
+1. App (FastAPI + web UI + deployment)
+- FastAPI endpoints and app wiring: `src/domain_qa_chatbot/app.py`
+- Chat execution flow: `src/domain_qa_chatbot/service.py`
+- Frontend UI: `src/domain_qa_chatbot/web/index.html`, `src/domain_qa_chatbot/web/app.js`
+- Cloud deployment assets: `Dockerfile`, `cloudbuild.yaml`, `cloudrun.yaml`
+
+2. Prompt strategy
+- Role/persona, positive constraints, and escape hatch: `src/domain_qa_chatbot/prompt/system_prompt.md`
+- Few-shot examples used in runtime message assembly: `src/domain_qa_chatbot/prompt/few_shots.yaml`
+- Prompt build path: `src/domain_qa_chatbot/app.py`, `src/domain_qa_chatbot/service.py`
+
+3. Out-of-scope handling + Python backstop
+- OOS/safety classification and fallback text: `src/domain_qa_chatbot/safety/backstop.py`
+- S&P 500 constituent deterministic guardrails: `src/domain_qa_chatbot/constituents/store.py`
+- Routing between deterministic checks and model path: `src/domain_qa_chatbot/service.py`
+
+4. Evaluation harness
+- Golden dataset (in-domain + OOS + safety): `evals/datasets/golden_cases.yaml`
+- Rubric definitions and rubric eval dataset: `evals/rubrics/rubric.yaml`, `evals/datasets/rubric_cases.yaml`
+- Deterministic rule dataset: `evals/datasets/rule_cases.yaml`
+- Test suites and single-command runner: `evals/test_golden.py`, `evals/test_rubric.py`, `evals/test_rules.py`, `evals/run_evals.py`
+
+Tactics used:
+- Retrieval-grounded methodology QA with Vertex generation
+- Deterministic boundary/safety checks after generation
+- Multi-layer evaluation: golden judged, rubric judged, deterministic rules

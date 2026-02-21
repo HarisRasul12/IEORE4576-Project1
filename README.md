@@ -92,3 +92,30 @@ gcloud run deploy domain-qa-chatbot \
   --platform managed \
   --allow-unauthenticated
 ```
+
+## Assignment Mapping (Brief)
+1. App (FastAPI + Web UI + GCP deploy)
+- Backend API and routing: `domain_qa_chatbot/src/domain_qa_chatbot/app.py`
+- Core chat orchestration: `domain_qa_chatbot/src/domain_qa_chatbot/service.py`
+- UI files: `domain_qa_chatbot/src/domain_qa_chatbot/web/index.html`, `domain_qa_chatbot/src/domain_qa_chatbot/web/app.js`
+- Cloud Run packaging/deploy: `domain_qa_chatbot/Dockerfile`, `domain_qa_chatbot/cloudbuild.yaml`, `domain_qa_chatbot/cloudrun.yaml`
+
+2. Prompt strategy
+- System persona/constraints/escape hatch: `domain_qa_chatbot/src/domain_qa_chatbot/prompt/system_prompt.md`
+- Few-shot examples loaded at app startup: `domain_qa_chatbot/src/domain_qa_chatbot/prompt/few_shots.yaml`
+- Prompt assembly flow: `domain_qa_chatbot/src/domain_qa_chatbot/app.py`, `domain_qa_chatbot/src/domain_qa_chatbot/service.py`
+
+3. Out-of-scope handling + Python backstop
+- Deterministic OOS/safety classifier and fallbacks: `domain_qa_chatbot/src/domain_qa_chatbot/safety/backstop.py`
+- Constituent boundary logic and deterministic responses: `domain_qa_chatbot/src/domain_qa_chatbot/constituents/store.py`, `domain_qa_chatbot/src/domain_qa_chatbot/service.py`
+
+4. Evaluation harness
+- Golden dataset (in-domain + OOS + safety): `domain_qa_chatbot/evals/datasets/golden_cases.yaml`
+- Rubric config and rubric cases: `domain_qa_chatbot/evals/rubrics/rubric.yaml`, `domain_qa_chatbot/evals/datasets/rubric_cases.yaml`
+- Deterministic rule cases: `domain_qa_chatbot/evals/datasets/rule_cases.yaml`
+- Eval test suites and runner: `domain_qa_chatbot/evals/test_golden.py`, `domain_qa_chatbot/evals/test_rubric.py`, `domain_qa_chatbot/evals/test_rules.py`, `domain_qa_chatbot/evals/run_evals.py`
+
+Tactics used:
+- Hybrid methodology QA with retrieval grounding + Vertex reasoning
+- Deterministic backstop checks for OOS/safety/boundary handling
+- Pytest-based eval layers (golden judged, rubric judged, deterministic rules)
