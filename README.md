@@ -2,6 +2,9 @@
 
 This repository contains a domain QA chatbot focused on **S&P U.S. index methodology**.
 
+## Live Demo URL
+`https://domain-qa-chatbot-q7smatrnpa-uc.a.run.app`
+
 ## Main App
 - `domain_qa_chatbot/` (primary project)
 - `strunk-white-chat/` (reference template used for structure/style)
@@ -89,5 +92,3 @@ gcloud run deploy domain-qa-chatbot \
   --platform managed \
   --allow-unauthenticated
 ```
-
-After deploy, open the Cloud Run service URL.

@@ -2,6 +2,9 @@
 
 A FastAPI + Vertex AI chatbot for S&P U.S. index methodology questions.
 
+## Live Demo URL
+`https://domain-qa-chatbot-q7smatrnpa-uc.a.run.app`
+
 ## Quick Project Bio
 - Domain-focused assistant for index eligibility, additions/deletions, rebalancing, capping, and governance.
 - Uses document retrieval (`methodology-sp-us-indices.pdf`) as grounding context.

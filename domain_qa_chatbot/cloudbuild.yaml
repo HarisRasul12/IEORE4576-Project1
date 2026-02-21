@@ -1,0 +1,33 @@
+steps:
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      - "build"
+      - "-t"
+      - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_IMAGE_TAG}"
+      - "."
+
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      - "push"
+      - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_IMAGE_TAG}"
+
+  - name: "gcr.io/google.com/cloudsdktool/cloud-sdk"
+    entrypoint: gcloud
+    args:
+      - "run"
+      - "deploy"
+      - "${_SERVICE}"
+      - "--image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_IMAGE_TAG}"
+      - "--region=${_REGION}"
+      - "--platform=managed"
+      - "--allow-unauthenticated"
+      - "--set-env-vars=DOMAIN_QA_PROJECT_ROOT=/app,SP500_CSV_PATH=/app/data/raw/sp500_companies.csv,METHODOLOGY_PDF_PATH=/app/data/raw/methodology-sp-us-indices.pdf,VERTEX_MODEL=vertex_ai/gemini-2.0-flash-lite,VERTEX_ALLOW_GENERAL_KNOWLEDGE=true,RETRIEVAL_TOP_K=12,RETRIEVAL_CANDIDATE_K=50,SP500_MAX_DISPLAY=10"
+
+substitutions:
+  _SERVICE: "domain-qa-chatbot"
+  _REGION: "us-central1"
+  _REPO: "domain-qa-chatbot-repo"
+  _IMAGE_TAG: "latest"
+
+images:
+  - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:${_IMAGE_TAG}"

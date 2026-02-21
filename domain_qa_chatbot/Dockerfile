@@ -1,13 +1,17 @@
 FROM python:3.11-slim
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
 WORKDIR /app
 
-COPY pyproject.toml README.md ./
+COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
-COPY evals ./evals
 COPY data ./data
+COPY evals ./evals
 
-RUN pip install --no-cache-dir uv && uv pip install --system .
+RUN uv sync --frozen --no-dev
 
-EXPOSE 8080
 ENV PORT=8080
-CMD ["python", "-m", "domain_qa_chatbot.app"]
+EXPOSE 8080
+
+CMD ["uv", "run", "uvicorn", "domain_qa_chatbot.app:app", "--host", "0.0.0.0", "--port", "8080"]
