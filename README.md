@@ -5,6 +5,35 @@ This repository contains a domain QA chatbot focused on **S&P U.S. index methodo
 ## Live Demo URL
 `https://domain-qa-chatbot-q7smatrnpa-uc.a.run.app`
 
+## Agent Scope (At a Glance)
+This agent is a domain-specific assistant for S&P U.S. index methodology. It is designed to answer practical methodology questions in plain language while staying auditable and safe. The system combines document-grounded reasoning for policy and governance topics with deterministic handling for S&P 500 constituent snapshot lookups, so users can get both explanatory answers and consistent factual checks from one interface.
+
+- What it helps with: methodology interpretation (eligibility, additions/deletions, rebalancing, capping, governance), policy-vs-ticker decision framing, and S&P 500 constituent checks (membership, rank, sector, exchange).
+- How it answers: retrieval-grounded model reasoning for methodology questions, deterministic snapshot logic for S&P 500 constituent facts, plus follow-up-aware conversation handling.
+- Safety and boundaries: supports educational finance context, blocks market-manipulation and compliance-evasion guidance, and avoids personalized trading recommendations or return predictions.
+- Dataset boundary: constituent-list support in this app is scoped to the S&P 500 snapshot; non-S&P500 constituent lists are intentionally out of scope.
+
+## **Run Locally + Run Tests (Assignment-Critical)**
+Use these exact commands from a fresh clone:
+
+```bash
+cd domain_qa_chatbot
+uv sync --refresh
+gcloud auth application-default login
+gcloud config set project YOUR_GCP_PROJECT_ID
+uv run ingest
+uv run serve
+```
+
+Open `http://127.0.0.1:8000`.
+
+Run the full local evaluation suite:
+
+```bash
+cd domain_qa_chatbot
+uv run evals
+```
+
 ## Main App
 - `domain_qa_chatbot/` (primary project)
 - `strunk-white-chat/` (reference template used for structure/style)
