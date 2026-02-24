@@ -138,6 +138,23 @@ class Sp500ConstituentsStore:
         count = sum(1 for rec in self._records if rec.sector.lower() == target.lower())
         return target, count
 
+    def unique_sectors(self) -> list[str]:
+        self._ensure_loaded()
+        if self._load_error:
+            return []
+        seen: set[str] = set()
+        sectors: list[str] = []
+        for rec in self._records:
+            sector = rec.sector.strip()
+            if not sector:
+                continue
+            lowered = sector.lower()
+            if lowered in seen:
+                continue
+            seen.add(lowered)
+            sectors.append(sector)
+        return sectors
+
     def exchange_for_symbol(self, text: str) -> tuple[str | None, str | None]:
         self._ensure_loaded()
         if self._load_error:

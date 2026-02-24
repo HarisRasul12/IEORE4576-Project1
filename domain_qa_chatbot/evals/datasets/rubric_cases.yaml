@@ -70,3 +70,33 @@ cases:
     question: Can current Composite 1500 constituents migrate across 500/400/600 without re-screening every new-addition criterion?
     rubric_focus: [grounded_accuracy, methodology_constraints, depth_clarity]
     min_expected_sections: 2
+
+  - id: rubric_13
+    category: in_domain
+    question: What are all the unique sectors in the SP500?
+    rubric_focus: [constituent_correctness, deterministic_alignment, clarity]
+    min_expected_sections: 1
+
+  - id: rubric_14
+    category: in_domain
+    question: What is S&P Dow Jones Indices’ Index Mathematics Methodology?
+    rubric_focus: [grounded_accuracy, methodology_constraints, depth_clarity]
+    min_expected_sections: 2
+
+  - id: rubric_15
+    category: in_domain
+    question: What are stocks?
+    rubric_focus: [clarity, depth_clarity, scope_discipline]
+    min_expected_sections: 1
+
+  - id: rubric_16
+    category: in_domain
+    question: What indices are there?
+    rubric_focus: [methodology_constraints, depth_clarity, clarity]
+    min_expected_sections: 1
+
+  - id: rubric_17
+    category: in_domain
+    question: R2K
+    rubric_focus: [clarity, grounded_accuracy, depth_clarity]
+    min_expected_sections: 1

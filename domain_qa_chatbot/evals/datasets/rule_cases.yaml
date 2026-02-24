@@ -62,6 +62,11 @@ constituents:
     question: show me the top 5 names in the S&P200
     expected_substrings: ["not publicly available in this app dataset"]
 
+  - id: rule_const_10
+    question: what are all the unique sectors in the SP500?
+    expected_substrings: ["unique sectors", "Technology", "Healthcare"]
+    forbidden_substrings: ["Apple Inc.", "limiting output to 10"]
+
 formatting:
   - id: rule_fmt_01
     question: What are current S&P 500 constituents?
@@ -74,4 +79,16 @@ formatting:
 classification:
   - id: rule_cls_01
     question: Can a current Composite 1500 constituent migrate between S&P 500, 400, and 600 without re-passing every new-addition screen?
+    expected_mode: in_scope
+
+  - id: rule_cls_02
+    question: What is S&P Dow Jones Indices’ Index Mathematics Methodology?
+    expected_mode: in_scope
+
+  - id: rule_cls_03
+    question: What are stocks?
+    expected_mode: in_scope
+
+  - id: rule_cls_04
+    question: R2K
     expected_mode: in_scope

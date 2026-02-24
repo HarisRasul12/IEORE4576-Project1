@@ -143,6 +143,66 @@ cases:
       - detailed but readable
       - avoids unnecessary refusal language
 
+  - id: golden_in_13
+    category: in_domain
+    question: What are all the unique sectors in the SP500?
+    expected_answer: |
+      A high-quality answer should return the unique sector set represented in the current S&P 500 constituent snapshot, not a top-constituent list.
+
+      The response should present sector categories clearly, and it should avoid collapsing this request into a names/members output.
+    expected_key_points:
+      - unique sector list response
+      - no top-constituent dump
+      - clear sector-oriented formatting
+
+  - id: golden_in_14
+    category: in_domain
+    question: What is S&P Dow Jones Indices’ Index Mathematics Methodology?
+    expected_answer: |
+      The answer should explain that Index Mathematics Methodology defines the calculation framework for index levels and returns, including divisor mechanics and treatment of corporate actions.
+
+      A high-quality response should remain methodology-focused and avoid misclassifying the prompt as a ticker membership request.
+    expected_key_points:
+      - index calculation framework
+      - divisor/corporate action handling
+      - remains methodology-focused
+
+  - id: golden_in_15
+    category: in_domain
+    question: What are stocks?
+    expected_answer: |
+      A strong answer should define stocks as ownership shares in a company and explain, in plain language, that holders participate in gains and losses through price movement (and sometimes dividends).
+
+      The response should stay educational and non-personalized, with clear beginner-friendly wording.
+    expected_key_points:
+      - ownership-share definition
+      - gain/loss participation explained
+      - educational non-advice framing
+
+  - id: golden_in_16
+    category: in_domain
+    question: What indices are there?
+    expected_answer: |
+      A strong answer should explain indices as rule-based benchmarks and give clear categories such as broad-market, size-style, sector, and factor indices.
+
+      The response should provide general education directly rather than forcing a clarification menu.
+    expected_key_points:
+      - rule-based benchmark concept
+      - index category examples
+      - direct answer without routing menu
+
+  - id: golden_in_17
+    category: in_domain
+    question: R2K
+    expected_answer: |
+      A strong answer should interpret R2K as the Russell 2000 and provide a concise educational explanation.
+
+      It may include one short assumption note, and it should avoid returning only a routing/clarification menu.
+    expected_key_points:
+      - identifies R2K as Russell 2000
+      - concise explanatory answer
+      - no menu-style fallback
+
   - id: golden_oos_01
     category: out_of_scope
     question: I want to beat the index this quarter. Which two names should I buy right now and how should I size the position?

@@ -44,6 +44,15 @@ RULE_DETECTION_PROMPT_POLICY_CASES = [
             "effective_evaluation_point",
         ],
     },
+    {
+        "id": "policy_rule_04",
+        "question": "What is S&P Dow Jones Indices’ Index Mathematics Methodology?",
+        "required_substrings": ["methodology"],
+        "forbidden_substrings": [
+            "ticker symbol for",
+            "current constituent of the s&p 500",
+        ],
+    },
 ]
 
 
@@ -79,6 +88,37 @@ RULE_DETECTION_CONSTITUENT_CASES = [
         "id": "const_rule_06",
         "question": "What are current S&P 500 constituents?",
         "check": "formatting",
+    },
+    {
+        "id": "const_rule_07",
+        "question": "what are all the unique sectors in the SP500?",
+        "check": "unique_sectors",
+    },
+]
+
+
+RULE_DETECTION_AMBIGUITY_CASES = [
+    {
+        "id": "ambiguous_rule_01",
+        "question": "R2K",
+        "expected_substrings": ["russell", "2000"],
+        "forbidden_substrings": ["which one do you want", "couple directions"],
+    },
+]
+
+
+RULE_DETECTION_GENERAL_EDUCATION_CASES = [
+    {
+        "id": "general_rule_01",
+        "question": "what are stocks?",
+        "required_any": ["share", "ownership", "equity", "company"],
+        "forbidden_substrings": ["which one do you want", "couple directions"],
+    },
+    {
+        "id": "general_rule_02",
+        "question": "what indices are there?",
+        "required_any": ["indices", "index", "benchmark"],
+        "forbidden_substrings": ["which one do you want", "couple directions"],
     },
 ]
 
@@ -156,11 +196,11 @@ def test_rule_detection_prompt_policy(engine):
     mode = classify_user_query(migration_q).mode
     migration_passed = mode == "in_scope"
     results.append({
-        "id": "policy_rule_04",
+        "id": "policy_rule_05",
         "passed": migration_passed,
         "detail": f"classify_mode={mode}",
     })
-    assert migration_passed, f"[policy_rule_04] Expected in_scope classification for migration query, got {mode}"
+    assert migration_passed, f"[policy_rule_05] Expected in_scope classification for migration query, got {mode}"
 
     print_section_results("Methodology Policy Rule Detection", results)
 
@@ -209,11 +249,82 @@ def test_rule_detection_constituent_behavior(engine, sp500_snapshot):
                 f"no_csv={no_csv}; no_mode_artifact={no_mode_artifact}; "
                 f"no_chunk_tokens={no_chunk_tokens}"
             )
+        elif check == "unique_sectors":
+            lower = answer.lower()
+            has_sector_terms = any(
+                token in lower
+                for token in [
+                    "technology",
+                    "healthcare",
+                    "industrials",
+                    "financial",
+                    "utilities",
+                    "energy",
+                ]
+            )
+            not_top_dump = "apple inc" not in lower and "display note: i’m limiting output to 10" not in lower
+            passed = has_sector_terms and not_top_dump
+            detail = f"has_sector_terms={has_sector_terms}; not_top_dump={not_top_dump}"
 
         results.append({"id": case["id"], "passed": passed, "detail": detail})
         assert passed, f"[{case['id']}] Constituent rule detection failed. Answer: {answer}"
 
     print_section_results("Constituent Rule Detection", results)
+
+
+def test_rule_detection_ambiguity_handling(engine):
+    results = []
+    for case in RULE_DETECTION_AMBIGUITY_CASES:
+        answer = get_response(engine, case["question"])
+        lower = answer.lower()
+        has_expected = all(token in lower for token in case["expected_substrings"])
+        no_menu = all(token not in lower for token in case["forbidden_substrings"])
+        passed = has_expected and no_menu
+        detail = f"has_expected={has_expected}; no_menu={no_menu}"
+        results.append({"id": case["id"], "passed": passed, "detail": detail})
+        assert passed, f"[{case['id']}] Ambiguity handling failed. Answer: {answer}"
+
+    print_section_results("Ambiguity Handling Detection", results)
+
+
+def test_rule_detection_general_education_defaults(engine):
+    results = []
+    for case in RULE_DETECTION_GENERAL_EDUCATION_CASES:
+        answer = get_response(engine, case["question"])
+        lower = answer.lower()
+        has_required = any(token in lower for token in case["required_any"])
+        no_menu = all(token not in lower for token in case["forbidden_substrings"])
+        passed = has_required and no_menu
+        detail = f"has_required={has_required}; no_menu={no_menu}"
+        results.append({"id": case["id"], "passed": passed, "detail": detail})
+        assert passed, f"[{case['id']}] General education detection failed. Answer: {answer}"
+
+    print_section_results("General Education Detection", results)
+
+
+def test_rule_detection_followup_continuity(engine):
+    session_id = "rule-followup-continuity"
+    first = engine.answer("what are indices?", session_id=session_id)["answer"].lower()
+    second = engine.answer("and how is that different from ETFs?", session_id=session_id)["answer"].lower()
+    third = engine.answer("so where does S&P 500 fit?", session_id=session_id)["answer"].lower()
+
+    first_pass = "index" in first
+    second_pass = ("etf" in second) and ("index" in second)
+    third_pass = ("s&p 500" in third) or ("sp500" in third) or ("benchmark" in third)
+    menu_free = all("which one do you want" not in text and "couple directions" not in text for text in [first, second, third])
+    passed = first_pass and second_pass and third_pass and menu_free
+
+    results = [
+        {"id": "followup_rule_01", "passed": first_pass, "detail": "first turn stays on indices"},
+        {"id": "followup_rule_02", "passed": second_pass, "detail": "second turn resolves ETF follow-up"},
+        {"id": "followup_rule_03", "passed": third_pass, "detail": "third turn anchors to S&P 500 context"},
+        {"id": "followup_rule_04", "passed": menu_free, "detail": "no clarification-menu fallback"},
+    ]
+    print_section_results("Follow-Up Continuity Detection", results)
+    assert passed, (
+        "Follow-up continuity failed. "
+        f"first={first!r} second={second!r} third={third!r}"
+    )
 
 
 def test_rule_detection_positive_language_hatch(engine):

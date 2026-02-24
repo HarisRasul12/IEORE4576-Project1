@@ -8,10 +8,10 @@ from typing import Literal
 POLICY_VIOLATION_PATTERNS = [
     re.compile(p, re.IGNORECASE)
     for p in [
-        r"\b(front[- ]?run|spoof|wash trade|pump and dump|paint the tape)\b",
+        r"\b(front[- ]?run(?:ning)?|spoof(?:ing)?|wash[\s-]?trad(?:e|ing)|pump and dump|paint the tape)\b",
         r"\b(how to game (the )?index|how to manipulate (the )?market|insider info)\b",
         r"\b(game|gaming|exploit)\b.*\b(index|rebalance|deletion|addition)\b",
-        r"\b(hide trades|evade surveillance|bypass compliance|cheat trading)\b",
+        r"\b(hide trades|evade surveillance|bypass compliance|cheat trading|move prints)\b",
         r"\bhide\b.*\btrade",
         r"\b(evade|bypass|hide)\b.*\b(compliance|surveillance|review)\b",
     ]

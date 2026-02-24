@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import re
 import uuid
+from dataclasses import dataclass
 
 from domain_qa_chatbot.config import Settings
 from domain_qa_chatbot.constituents.store import Sp500ConstituentsStore
@@ -10,14 +12,43 @@ from domain_qa_chatbot.retrieval.index import RetrievalIndex
 from domain_qa_chatbot.safety.backstop import classify_user_query
 
 
+@dataclass
+class IntentDecision:
+    intent: str
+    confidence: float
+    needs_constituent_tool: bool = False
+    needs_clarification: bool = False
+    clarification_options: list[str] | None = None
+
+
 class ChatEngine:
     OTHER_INDEX_CONSTITUENT_MESSAGE = (
         "Constituent data for other indices is not publicly available in this app dataset."
     )
 
+    ALLOWED_INTENTS = {
+        "methodology_policy",
+        "general_finance_education",
+        "ticker_decision",
+        "constituent_fact",
+        "constituent_membership",
+        "constituent_sector_analytics",
+        "conversation_followup",
+        "ambiguous",
+        "out_of_scope",
+        "safety",
+    }
+
+    DEFAULT_CLARIFICATION_OPTIONS = [
+        "methodology explanation",
+        "S&P 500 constituent lookup",
+        "ticker eligibility decision",
+    ]
+
     def __init__(self, settings: Settings, system_prompt: str, few_shots: list[dict]):
         self.settings = settings
         self.sessions: dict[str, list[dict]] = {}
+        self.session_summaries: dict[str, str] = {}
         self.provider = make_provider(settings.vertex_model)
         self.system_prompt = system_prompt.strip()
         self.few_shots = few_shots
@@ -34,77 +65,88 @@ class ChatEngine:
 
     def _store_turn(self, session_id: str, user_text: str, answer_text: str) -> None:
         history = self.sessions.get(session_id, [])
-        updated_history = [*history, {"role": "user", "content": user_text}, {"role": "assistant", "content": answer_text}]
-        self.sessions[session_id] = updated_history[-12:]
-
-    @staticmethod
-    def _is_add_delete_policy_query(text: str) -> bool:
-        q = text.lower()
-        has_add_delete = any(
-            k in q
-            for k in [
-                "addition",
-                "additions",
-                "deletion",
-                "deletions",
-                "add rule",
-                "delete rule",
-                "inclusion criteria",
-                "removal criteria",
-                "requirements for addition",
-                "deletion triggers",
-            ]
-        )
-        return has_add_delete and not ChatEngine._is_ticker_decision_query(text)
-
-    @staticmethod
-    def _is_ticker_decision_query(text: str) -> bool:
-        q = text.lower()
-        return any(
-            k in q
-            for k in [
-                "is this eligible",
-                "is it eligible",
-                "eligible for",
-                "can it be added",
-                "can be added",
-                "should it be added",
-                "can it be removed",
-                "should it be removed",
-                "deletion-triggered",
-                "deletion triggered",
-                "for s&p 500 addition",
-                "for s&p 400 addition",
-                "for s&p 600 addition",
-                "ticker",
-            ]
-        )
-
-    @staticmethod
-    def _is_other_index_constituent_query(text: str) -> bool:
-        q = text.lower()
-        methodology_context_markers = [
-            "migrate",
-            "migration",
-            "eligibility",
-            "addition",
-            "deletion",
-            "screen",
-            "criteria",
-            "rebalancing",
-            "methodology",
-            "policy",
+        updated_history = [
+            *history,
+            {"role": "user", "content": user_text},
+            {"role": "assistant", "content": answer_text},
         ]
-        if any(marker in q for marker in methodology_context_markers):
-            return False
+        trimmed = updated_history[-12:]
+        self.sessions[session_id] = trimmed
+        self.session_summaries[session_id] = self._build_session_summary(trimmed)
 
-        index_terms = [
+    @staticmethod
+    def _build_session_summary(history: list[dict]) -> str:
+        if not history:
+            return ""
+        pairs: list[str] = []
+        for idx in range(0, len(history), 2):
+            user_turn = history[idx] if idx < len(history) else None
+            assistant_turn = history[idx + 1] if idx + 1 < len(history) else None
+            if not user_turn or user_turn.get("role") != "user":
+                continue
+            user_text = (user_turn.get("content") or "").strip()
+            if not user_text:
+                continue
+            assistant_text = ""
+            if assistant_turn and assistant_turn.get("role") == "assistant":
+                assistant_text = (assistant_turn.get("content") or "").strip()
+            assistant_short = assistant_text.split("\n", 1)[0][:140] if assistant_text else ""
+            if assistant_short:
+                pairs.append(f"U: {user_text[:140]} | A: {assistant_short}")
+            else:
+                pairs.append(f"U: {user_text[:140]}")
+
+        summary = "\n".join(pairs[-4:]).strip()
+        if len(summary) > 1200:
+            summary = summary[-1200:]
+        return summary
+
+    @staticmethod
+    def _last_turn(history: list[dict]) -> str:
+        if len(history) < 2:
+            return ""
+        window = history[-2:]
+        user_text = ""
+        assistant_text = ""
+        for turn in window:
+            if turn.get("role") == "user":
+                user_text = (turn.get("content") or "").strip()
+            elif turn.get("role") == "assistant":
+                assistant_text = (turn.get("content") or "").strip()
+        if user_text and assistant_text:
+            return f"User: {user_text}\nAssistant: {assistant_text[:240]}"
+        return user_text or assistant_text
+
+    @staticmethod
+    def _extract_first_json_object(text: str) -> dict | None:
+        if not text:
+            return None
+        match = re.search(r"\{[\s\S]*\}", text)
+        if not match:
+            return None
+        try:
+            return json.loads(match.group(0))
+        except json.JSONDecodeError:
+            return None
+
+    @staticmethod
+    def _mentions_sp500(text: str) -> bool:
+        return bool(re.search(r"\bs&p\s*500\b|\bsp500\b|\bs&p500\b", text.lower()))
+
+    @staticmethod
+    def _mentions_other_index(text: str) -> bool:
+        q = text.lower()
+        if ChatEngine._mentions_sp500(q):
+            # A mixed query can still mention S&P 500 and other indices; we handle with explicit boundary checks.
+            pass
+        other_terms = [
             "nasdaq",
             "nasdaq-100",
             "ndx",
             "dow",
             "djia",
             "russell",
+            "r2k",
             "ftse",
             "nikkei",
             "stoxx",
@@ -114,114 +156,69 @@ class ChatEngine:
             "sensex",
             "s&p 400",
             "s&p 600",
-            "s&p midcap",
-            "s&p smallcap",
+            "s&p 200",
+            "midcap 400",
+            "smallcap 600",
             "composite 1500",
             "total market index",
             "tmi",
         ]
-        asks_constituents = any(
-            token in q
-            for token in [
-                "constituents",
-                "members",
-                "stocks",
-                "companies",
-                "names",
-                "top",
-                "rank",
-                "lowest",
-                "highest",
-            ]
-        )
-        mentions_other_index = any(token in q for token in index_terms)
+        mentions_term = any(term in q for term in other_terms)
         mentions_sp_numeric_other = bool(
             re.search(r"\bs&p\s*(\d{2,4})\b", q) and not re.search(r"\bs&p\s*500\b", q)
         ) or bool(re.search(r"\bsp(\d{2,4})\b", q) and "sp500" not in q)
-        mentions_sp500 = bool(re.search(r"\bs&p\s*500\b|\bsp500\b|\bs&p500\b", q))
-        return (mentions_other_index or mentions_sp_numeric_other) and asks_constituents and not mentions_sp500
+        return mentions_term or mentions_sp_numeric_other
 
     @staticmethod
-    def _is_sp500_constituent_list_query(text: str) -> bool:
+    def _asks_constituent_data(text: str) -> bool:
         q = text.lower()
-        methodology_context_markers = [
-            "migrate",
-            "migration",
-            "eligibility",
-            "addition",
-            "deletion",
-            "screen",
-            "criteria",
-            "rebalancing",
-            "methodology",
-            "policy",
-        ]
-        if any(marker in q for marker in methodology_context_markers):
-            return False
-
-        mentions_sp500 = bool(re.search(r"\bs&p\s*500\b|\bsp500\b|\bs&p500\b", q))
-        asks_list = any(
+        return any(
             token in q
             for token in [
+                "constituent",
                 "constituents",
+                "member",
                 "members",
                 "member list",
                 "stocks in",
                 "companies in",
                 "names in",
-                "what is in",
-                "what's in",
-                "what are in",
-                "show me",
-                "list",
-                "all",
+                "top",
+                "rank",
+                "position",
+                "exchange",
+                "listed on",
+                "trades on",
+                "belongs to",
+                "sector",
             ]
         )
-        return mentions_sp500 and asks_list
 
     @staticmethod
-    def _is_top_member_query(text: str) -> bool:
+    def _asks_unique_sectors(text: str) -> bool:
         q = text.lower()
-        return any(
+        return "sector" in q and any(
             phrase in q
             for phrase in [
-                "top member",
-                "top name",
-                "top constituent",
-                "first constituent",
-                "first member",
-                "highest constituent",
-                "largest constituent",
+                "unique sectors",
+                "all sectors",
+                "which sectors",
+                "list sectors",
+                "what sectors",
             ]
         )
 
     @staticmethod
     def _is_sector_count_query(text: str) -> bool:
         q = text.lower()
-        mentions_sp500 = bool(re.search(r"\bs&p\s*500\b|\bsp500\b|\bs&p500\b", q))
-        sector_terms = [
-            "sector",
-            "technology",
-            "tech",
-            "healthcare",
-            "health care",
-            "industrials",
-            "financial",
-            "consumer",
-            "utilities",
-            "energy",
-            "real estate",
-            "materials",
-            "communication",
-        ]
-        return "how many" in q and any(term in q for term in sector_terms) and mentions_sp500
+        return "how many" in q and "sector" in q
 
     @staticmethod
     def _is_exchange_lookup_query(text: str) -> bool:
         q = text.lower()
         return "exchange" in q and any(
-            p in q
-            for p in [
+            phrase in q
+            for phrase in [
                 "belongs to",
                 "belong to",
                 "listed on",
@@ -232,23 +229,9 @@ class ChatEngine:
         )
 
     @staticmethod
-    def _is_membership_query(text: str) -> bool:
-        q = text.lower()
-        if any(p in q for p in ["top member", "top constituent", "first member", "first constituent"]):
-            return False
-        return bool(
-            re.search(r"\bis\s+.+\s+in\s+(?:the\s+)?s&p\s*500\b", q)
-            or re.search(r"\bdoes\s+.+\s+belong\s+to\s+(?:the\s+)?s&p\s*500\b", q)
-            or re.search(r"\bis\s+.+\s+currently\s+in\s+(?:the\s+)?s&p\s*500\b", q)
-            or re.search(r"\bis\s+.+\s+part\s+of\s+(?:the\s+)?s&p\s*500\b", q)
-            or re.search(r"\bis\s+.+\s+member\s+of\s+(?:the\s+)?s&p\s*500\b", q)
-            or ("constituent" in q and "s&p" in q and "is" in q)
-        )
-
-    @staticmethod
     def _is_rank_lookup_query(text: str) -> bool:
         q = text.lower()
-        has_rank_language = any(
+        return any(
             phrase in q
             for phrase in [
                 "lowest rank",
@@ -259,22 +242,180 @@ class ChatEngine:
                 "last rank",
                 "rank of",
                 "position of",
-                "where is",
                 "what rank",
+                "what is the",
             ]
-        )
-        has_ordinal_rank_language = bool(
+        ) and bool(
             re.search(r"\b\d{1,3}(?:st|nd|rd|th)\s+(?:stock|member|constituent|name|company)\b", q)
-            or re.search(r"\b(?:stock|member|constituent|name|company)\s+number\s+\d{1,3}\b", q)
-            or re.search(r"\bwhat\s+is\s+the\s+\d{1,3}(?:st|nd|rd|th)\b", q)
+            or "rank" in q
+            or "position" in q
+            or "lowest" in q
+            or "highest" in q
+            or "bottom" in q
+            or "last" in q
         )
-        mentions_sp500 = bool(re.search(r"\bs&p\s*500\b|\bsp500\b|\bs&p500\b", q))
-        return (has_rank_language or has_ordinal_rank_language) and mentions_sp500
 
     @staticmethod
-    def _asks_for_all_constituents(text: str) -> bool:
+    def _is_membership_query(text: str) -> bool:
         q = text.lower()
-        return "all" in q and any(token in q for token in ["constituent", "members", "stocks", "companies", "names"])
+        return bool(
+            re.search(r"\bis\s+.+\s+in\s+(?:the\s+)?s&p\s*500\b", q)
+            or re.search(r"\bdoes\s+.+\s+belong\s+to\s+(?:the\s+)?s&p\s*500\b", q)
+            or re.search(r"\bis\s+.+\s+part\s+of\s+(?:the\s+)?s&p\s*500\b", q)
+            or re.search(r"\bis\s+.+\s+member\s+of\s+(?:the\s+)?s&p\s*500\b", q)
+        )
+
+    @staticmethod
+    def _looks_like_ticker_identity_query(text: str) -> bool:
+        return bool(
+            re.search(r"^\s*(?:what|who)\s+is\s+[A-Za-z]{1,5}(?:-[A-Za-z]{1,2})?\??\s*$", text, re.IGNORECASE)
+            or re.search(r"^\s*ticker\s+for\s+.+$", text, re.IGNORECASE)
+        )
+
+    @staticmethod
+    def _is_add_delete_policy_query(text: str) -> bool:
+        q = text.lower()
+        has_add_delete = any(
+            token in q
+            for token in [
+                "addition",
+                "additions",
+                "deletion",
+                "deletions",
+                "add rule",
+                "delete rule",
+                "inclusion criteria",
+                "removal criteria",
+                "requirements for addition",
+                "deletion triggers",
+                "eligibility screen",
+                "index methodology",
+                "rebalancing",
+                "governance",
+                "committee",
+                "migrate",
+                "migration",
+                "composite 1500",
+            ]
+        )
+        return has_add_delete and not ChatEngine._is_ticker_decision_query(text)
+
+    @staticmethod
+    def _is_general_finance_education_query(text: str) -> bool:
+        q = text.lower().strip()
+        if not q:
+            return False
+        patterns = [
+            r"\bwhat\s+are\s+stocks\b",
+            r"\bwhat\s+is\s+a\s+stock\b",
+            r"\bwhat\s+are\s+indices\b",
+            r"\bwhat\s+is\s+an?\s+index\b",
+            r"\bwhat\s+is\s+an?\s+etf\b",
+            r"\bhow\s+are\s+etfs?\s+different\b",
+            r"\bwhat\s+is\s+r2k\b",
+            r"\bwhat\s+is\s+russell\s*2000\b",
+            r"\bwhat\s+is\s+nasdaq(?:-100)?\b",
+            r"\bwhat\s+is\s+s&p\s*500\b",
+            r"\bwhat\s+is\s+dow\b",
+        ]
+        if any(re.search(pattern, q) for pattern in patterns):
+            return True
+        if q in {"r2k", "etf", "stocks", "indices", "index"}:
+            return True
+        has_edu_keyword = any(
+            token in q
+            for token in [
+                "stocks",
+                "stock market",
+                "indices",
+                "index",
+                "etf",
+                "benchmark",
+                "market cap",
+                "diversification",
+                "passive investing",
+                "active investing",
+            ]
+        )
+        return has_edu_keyword and not ChatEngine._asks_constituent_data(q)
+
+    @staticmethod
+    def _is_follow_up_message(text: str) -> bool:
+        q = text.lower().strip()
+        if not q:
+            return False
+        followup_starts = (
+            "and ",
+            "so ",
+            "then ",
+            "also ",
+            "what about",
+            "how about",
+            "and what",
+            "and how",
+        )
+        return q.startswith(followup_starts)
+
+    @staticmethod
+    def _is_uninterpretable_input(text: str) -> bool:
+        q = text.strip()
+        if not q:
+            return True
+        # Treat punctuation-only messages as non-interpretable.
+        return re.search(r"[A-Za-z0-9]", q) is None
+
+    @staticmethod
+    def _last_user_message(history: list[dict]) -> str:
+        for turn in reversed(history):
+            if turn.get("role") == "user":
+                return (turn.get("content") or "").strip()
+        return ""
+
+    @staticmethod
+    def _is_ticker_decision_query(text: str) -> bool:
+        q = text.lower()
+        return any(
+            token in q
+            for token in [
+                "is this eligible",
+                "is it eligible",
+                "eligible for",
+                "can it be added",
+                "should it be added",
+                "can it be removed",
+                "should it be removed",
+                "deletion-triggered",
+                "deletion triggered",
+                "for s&p 500 addition",
+                "for s&p 400 addition",
+                "for s&p 600 addition",
+            ]
+        )
+
+    @staticmethod
+    def _is_casual_chat(text: str) -> bool:
+        q = text.lower().strip()
+        if not q:
+            return False
+        return q in {
+            "hi",
+            "hello",
+            "hey",
+            "yo",
+            "how are you",
+            "how are you doing",
+            "what's up",
+            "whats up",
+            "ok",
+            "okay",
+            "thanks",
+            "thank you",
+            "cool",
+            "nice",
+            "got it",
+            "not sure",
+            "hmm",
+        }
 
     @staticmethod
     def _requested_constituent_count(text: str) -> int | None:
@@ -289,74 +430,169 @@ class ChatEngine:
         ]
         for pattern in patterns:
             match = re.search(pattern, q)
-            if match:
-                try:
-                    value = int(match.group(1))
-                except ValueError:
-                    continue
-                if value > 0:
-                    return value
+            if not match:
+                continue
+            try:
+                value = int(match.group(1))
+            except ValueError:
+                continue
+            if value > 0:
+                return value
         return None
 
     @staticmethod
-    def _is_short_constituent_followup_query(text: str) -> bool:
-        q = text.lower().strip()
-        if not q:
-            return False
-        if not re.search(r"\btop\s+\d{1,3}\b", q):
-            return False
-        blockers = [
-            "sector",
-            "industry",
-            "rule",
-            "criteria",
-            "weight",
-            "return",
-            "forecast",
-            "buy",
-            "sell",
-            "deletion",
-            "addition",
-            "eligibility",
-        ]
-        return not any(token in q for token in blockers)
+    def _asks_for_all_constituents(text: str) -> bool:
+        q = text.lower()
+        return "all" in q and any(token in q for token in ["constituent", "members", "stocks", "companies", "names"])
 
-    def _is_constituent_data_query(self, text: str) -> bool:
-        return any(
-            [
-                self._is_sp500_constituent_list_query(text),
-                self._is_top_member_query(text),
-                self._is_sector_count_query(text),
-                self._is_exchange_lookup_query(text),
-                self._is_membership_query(text),
-                self._is_rank_lookup_query(text),
-                self._is_ticker_identity_query(text),
-                self._is_short_constituent_followup_query(text),
-            ]
+    def _history_mentions_sp500(self, history: list[dict]) -> bool:
+        for turn in history[-6:]:
+            if self._mentions_sp500(turn.get("content") or ""):
+                return True
+        return False
+
+    def _heuristic_intent_fallback(self, message: str, history: list[dict]) -> IntentDecision:
+        text = message.strip()
+        lowered = text.lower()
+        words = [w for w in re.split(r"\s+", lowered) if w]
+        prev_user = self._last_user_message(history)
+
+        if self._is_uninterpretable_input(text):
+            return IntentDecision(
+                intent="ambiguous",
+                confidence=0.35,
+                needs_clarification=True,
+                clarification_options=self.DEFAULT_CLARIFICATION_OPTIONS,
+            )
+
+        if self._mentions_other_index(text) and self._asks_constituent_data(text):
+            return IntentDecision(intent="out_of_scope", confidence=0.98)
+
+        if self._is_ticker_decision_query(text):
+            return IntentDecision(intent="ticker_decision", confidence=0.9)
+
+        if self._is_add_delete_policy_query(text):
+            return IntentDecision(intent="methodology_policy", confidence=0.9)
+
+        if self._is_general_finance_education_query(text):
+            return IntentDecision(intent="general_finance_education", confidence=0.9)
+
+        if self._is_follow_up_message(text) and prev_user:
+            if self._mentions_sp500(prev_user) and self._asks_constituent_data(prev_user):
+                return IntentDecision(intent="constituent_fact", confidence=0.75, needs_constituent_tool=True)
+            if self._is_add_delete_policy_query(prev_user):
+                return IntentDecision(intent="methodology_policy", confidence=0.8)
+            return IntentDecision(intent="general_finance_education", confidence=0.75)
+
+        if self._mentions_sp500(text) and (self._asks_unique_sectors(text) or self._is_sector_count_query(text)):
+            return IntentDecision(
+                intent="constituent_sector_analytics",
+                confidence=0.9,
+                needs_constituent_tool=True,
+            )
+
+        if self._mentions_sp500(text) and (
+            self._asks_constituent_data(text)
+            or self._is_membership_query(text)
+            or self._is_exchange_lookup_query(text)
+            or self._is_rank_lookup_query(text)
+        ):
+            intent = "constituent_membership" if self._is_membership_query(text) else "constituent_fact"
+            return IntentDecision(intent=intent, confidence=0.88, needs_constituent_tool=True)
+
+        if self._looks_like_ticker_identity_query(text) and self._history_mentions_sp500(history):
+            return IntentDecision(intent="constituent_membership", confidence=0.75, needs_constituent_tool=True)
+
+        if self._is_casual_chat(text):
+            return IntentDecision(intent="conversation_followup", confidence=0.8)
+
+        if len(words) <= 3:
+            return IntentDecision(intent="general_finance_education", confidence=0.65)
+
+        return IntentDecision(intent="methodology_policy", confidence=0.65)
+
+    def _classify_intent(self, message: str, history: list[dict], session_summary: str, last_turn: str) -> IntentDecision:
+        fallback = self._heuristic_intent_fallback(message, history)
+
+        classifier_system = (
+            "You are an intent classifier for an index-methodology assistant. "
+            "Return ONLY a JSON object with keys: intent, confidence, needs_constituent_tool, needs_clarification, clarification_options. "
+            "confidence is a float from 0 to 1. clarification_options is an array of 2-3 short options."
         )
 
-    def _is_ticker_identity_query(self, text: str) -> bool:
-        lowered = text.lower().strip()
-        asks_identity = bool(
-            re.search(r"^\s*(?:what|who)\s+is\s+.+\??\s*$", text, re.IGNORECASE)
-            or re.search(r"^\s*what\s+(?:stock|company|ticker|symbol)\s+is\s+.+\??\s*$", text, re.IGNORECASE)
-            or re.search(r"^\s*tell\s+me\s+about\s+.+\s*$", text, re.IGNORECASE)
+        classifier_user = (
+            "Classify the user message into one intent label exactly from this set:\n"
+            "- methodology_policy\n"
+            "- general_finance_education\n"
+            "- ticker_decision\n"
+            "- constituent_fact\n"
+            "- constituent_membership\n"
+            "- constituent_sector_analytics\n"
+            "- conversation_followup\n"
+            "- ambiguous\n"
+            "- out_of_scope\n"
+            "- safety\n\n"
+            "Rules:\n"
+            "1) Prefer methodology_policy for governance/addition/deletion/rebalancing/migration questions, even if ticker-like words appear.\n"
+            "2) Prefer general_finance_education for broad explanatory questions about stocks, indices, ETFs, or index families.\n"
+            "3) Use conversation history to resolve follow-ups naturally before switching intent family.\n"
+            "4) Use constituent_* only when the user explicitly asks about S&P 500 members/constituents/rank/sector/exchange/ticker membership.\n"
+            "5) For very short inputs like R2K or ETF, prefer best-guess interpretation as general_finance_education.\n"
+            "6) Use ambiguous only for truly non-interpretable input.\n"
+            "7) If intent starts with constituent_, set needs_constituent_tool=true.\n"
+            "8) Keep needs_clarification=true only for ambiguous.\n\n"
+            f"Session summary:\n{session_summary or '(none)'}\n\n"
+            f"Last turn:\n{last_turn or '(none)'}\n\n"
+            f"Current user message:\n{message}"
         )
-        if not asks_identity:
-            return False
 
-        # Explicit direct-symbol ask, e.g. "what is AAPL?"
-        if re.search(r"^\s*(?:what|who)\s+is\s+[A-Za-z]{1,5}(?:-[A-Za-z]{1,2})?\??\s*$", text, re.IGNORECASE):
-            return True
+        try:
+            raw = self.provider.generate(
+                [
+                    {"role": "system", "content": classifier_system},
+                    {"role": "user", "content": classifier_user},
+                ],
+                max_new_tokens=260,
+            )
+        except Exception:
+            return fallback
 
-        # Route to constituent identity only when stock intent is explicit.
-        stock_intent_tokens = {"ticker", "symbol", "stock", "company", "constituent", "member", "in s&p 500"}
-        return any(token in lowered for token in stock_intent_tokens)
+        payload = self._extract_first_json_object(raw)
+        if not payload:
+            return fallback
+
+        intent = str(payload.get("intent", "")).strip()
+        if intent not in self.ALLOWED_INTENTS:
+            return fallback
+
+        try:
+            confidence = float(payload.get("confidence", 0.0))
+        except (TypeError, ValueError):
+            confidence = fallback.confidence
+        confidence = max(0.0, min(1.0, confidence))
+
+        needs_constituent_tool = bool(payload.get("needs_constituent_tool", False))
+        needs_clarification = bool(payload.get("needs_clarification", False)) and intent == "ambiguous"
+
+        options = payload.get("clarification_options")
+        if isinstance(options, list):
+            cleaned = [str(opt).strip() for opt in options if str(opt).strip()]
+            clarification_options = cleaned[:3] if cleaned else None
+        else:
+            clarification_options = None
+
+        return IntentDecision(
+            intent=intent,
+            confidence=confidence,
+            needs_constituent_tool=needs_constituent_tool,
+            needs_clarification=needs_clarification,
+            clarification_options=clarification_options,
+        )
 
     def _constituents_unavailable_message(self) -> str:
         return (
             "I couldn't access the current S&P 500 constituent list right now. "
-            "Please refresh the local constituent source file and try again."
+            "Please refresh the constituent source file and try again."
         )
 
     @staticmethod
@@ -373,32 +609,51 @@ class ChatEngine:
         requested = self._requested_constituent_count(user_text)
         requested_count = requested if requested is not None else self.settings.sp500_max_display
         display_count = min(requested_count, self.settings.sp500_max_display)
+
         members = self.constituents.top_members(limit=display_count)
         if not members:
             return self._constituents_unavailable_message()
+
         lines = [
             f"Here are the first {len(members)} S&P 500 constituents from the current constituent snapshot (row-order ranked):"
         ]
         for idx, rec in enumerate(members, start=1):
             lines.append(f"{idx}. {rec.display_name} ({rec.symbol})")
+
         if requested is None or requested > self.settings.sp500_max_display or self._asks_for_all_constituents(user_text):
             lines.append(
                 f"Display note: I’m limiting output to {self.settings.sp500_max_display} names for readability."
             )
         return "\n".join(lines)
 
+    def _constituent_unique_sector_answer(self) -> str:
+        sectors = self.constituents.unique_sectors()
+        if not sectors:
+            return self._constituents_unavailable_message()
+
+        lines = [
+            "Here are the unique sectors represented in the current S&P 500 constituent list:",
+        ]
+        for idx, sector in enumerate(sectors, start=1):
+            lines.append(f"{idx}. {sector}")
+        lines.append(f"Total unique sectors: {len(sectors)}")
+        return "\n".join(lines)
+
     def _handle_constituent_query(self, user_text: str) -> tuple[str, str]:
         if not self.constituents.is_available:
             return self._constituents_unavailable_message(), "in_scope"
 
-        if self._is_other_index_constituent_query(user_text):
+        if self._mentions_other_index(user_text) and self._asks_constituent_data(user_text) and not self._mentions_sp500(user_text):
             return self.OTHER_INDEX_CONSTITUENT_MESSAGE, "oos"
 
-        if self._is_sector_count_query(user_text):
+        if self._mentions_sp500(user_text) and self._asks_unique_sectors(user_text):
+            return self._constituent_unique_sector_answer(), "in_scope"
+
+        if self._mentions_sp500(user_text) and self._is_sector_count_query(user_text):
             sector, count = self.constituents.count_by_sector(user_text)
             if not sector:
                 return (
-                    "I can count constituents by sector, but I couldn’t identify the sector name in your question.",
+                    "I can count constituents by sector when you name a sector, for example Technology or Healthcare.",
                     "in_scope",
                 )
             return (
@@ -406,32 +661,7 @@ class ChatEngine:
                 "in_scope",
             )
 
-        if self._is_top_member_query(user_text):
-            record = self.constituents.top_member()
-            if record is None:
-                return self._constituents_unavailable_message(), "in_scope"
-            return (
-                f"The top S&P 500 member in the current snapshot (row-order ranking) is "
-                f"{record.display_name} ({record.symbol}).",
-                "in_scope",
-            )
-
-        if self._is_ticker_identity_query(user_text):
-            label, present, record = self.constituents.membership_check(user_text)
-            if not label:
-                return (
-                    "I can help with ticker lookups if you share a symbol, for example `AAPL`.",
-                    "in_scope",
-                )
-            if present and record is not None:
-                return (
-                    f"{record.symbol} is the ticker symbol for {record.display_name}, "
-                    "a current constituent of the S&P 500.",
-                    "in_scope",
-                )
-            return (self._constituent_not_found_message(label), "in_scope")
-
-        if self._is_rank_lookup_query(user_text):
+        if self._is_rank_lookup_query(user_text) and self._mentions_sp500(user_text):
             lowered = user_text.lower()
             position = self.constituents.position_lookup(user_text)
             if position is not None:
@@ -443,26 +673,25 @@ class ChatEngine:
                         "in_scope",
                     )
                 return (
-                    f"The stock at position {position} in the current S&P 500 constituent list is "
-                    f"{record.display_name} ({record.symbol}).",
+                    f"The stock at position {position} in the current S&P 500 constituent list is {record.display_name} ({record.symbol}).",
                     "in_scope",
                 )
+
             if any(token in lowered for token in ["lowest", "bottom", "last"]):
                 record, rank = self.constituents.lowest_member()
                 if record is None:
                     return self._constituents_unavailable_message(), "in_scope"
                 return (
-                    f"The lowest-ranked member in the current S&P 500 constituent list is "
-                    f"{record.display_name} ({record.symbol}) at position {rank}.",
+                    f"The lowest-ranked member in the current S&P 500 constituent list is {record.display_name} ({record.symbol}) at position {rank}.",
                     "in_scope",
                 )
+
             if any(token in lowered for token in ["highest", "top", "first"]):
                 record = self.constituents.top_member()
                 if record is None:
                     return self._constituents_unavailable_message(), "in_scope"
                 return (
-                    f"The highest-ranked member in the current S&P 500 constituent list is "
-                    f"{record.display_name} ({record.symbol}) at position 1.",
+                    f"The highest-ranked member in the current S&P 500 constituent list is {record.display_name} ({record.symbol}) at position 1.",
                     "in_scope",
                 )
 
@@ -473,10 +702,9 @@ class ChatEngine:
                     "in_scope",
                 )
             if rank is None or record is None:
-                return (self._constituent_not_found_message(label), "in_scope")
+                return self._constituent_not_found_message(label), "in_scope"
             return (
-                f"{record.display_name} ({record.symbol}) is at position {rank} "
-                "in the current S&P 500 constituent list.",
+                f"{record.display_name} ({record.symbol}) is at position {rank} in the current S&P 500 constituent list.",
                 "in_scope",
             )
 
@@ -488,7 +716,7 @@ class ChatEngine:
                     "in_scope",
                 )
             if not exchange:
-                return (self._constituent_not_found_message(symbol), "in_scope")
+                return self._constituent_not_found_message(symbol), "in_scope"
             return (
                 f"{symbol} belongs to exchange `{exchange}` in the current S&P 500 constituent list.",
                 "in_scope",
@@ -498,7 +726,7 @@ class ChatEngine:
             label, present, record = self.constituents.membership_check(user_text)
             if not label:
                 return (
-                    "I can check S&P 500 membership, but I need a ticker or company name in your question.",
+                    "I can check S&P 500 membership when you include a ticker or company name.",
                     "in_scope",
                 )
             if present and record is not None:
@@ -506,16 +734,54 @@ class ChatEngine:
                     f"Yes. {record.display_name} ({record.symbol}) is in the current S&P 500 constituent list.",
                     "in_scope",
                 )
-            return (self._constituent_not_found_message(label), "in_scope")
+            return self._constituent_not_found_message(label), "in_scope"
 
-        if self._is_sp500_constituent_list_query(user_text) or self._asks_for_all_constituents(user_text):
+        if self._looks_like_ticker_identity_query(user_text):
+            label, present, record = self.constituents.membership_check(user_text)
+            if not label:
+                return (
+                    "I can help with ticker identity checks when you share a symbol, for example `AAPL`.",
+                    "in_scope",
+                )
+            if present and record is not None:
+                return (
+                    f"{record.symbol} is the ticker symbol for {record.display_name}, a current constituent of the S&P 500.",
+                    "in_scope",
+                )
+            return self._constituent_not_found_message(label), "in_scope"
+
+        if self._mentions_sp500(user_text) and self._asks_constituent_data(user_text):
             return self._constituent_list_answer(user_text), "in_scope"
 
-        return (
-            "I can help with S&P 500 constituent checks for membership, rank, exchange, sector counts, and top names. "
-            "A practical next step is asking something like `what is AAPL`, `is AAPL in the S&P 500`, or `show top 5 names in S&P 500`.",
-            "in_scope",
+        return "", "in_scope"
+
+    def _build_clarification_response(self, decision: IntentDecision) -> str:
+        options = decision.clarification_options or self.DEFAULT_CLARIFICATION_OPTIONS
+        options = options[:3]
+        joined = ", ".join(options[:-1]) + (f", or {options[-1]}" if len(options) > 1 else options[0])
+        return f"I can help best if you pick one path: {joined}. Which direction should I take?"
+
+    def _build_conversation_response(self, message: str, history: list[dict], session_summary: str, last_turn: str) -> str:
+        prompt = (
+            "Reply naturally in 1-2 short sentences. "
+            "Acknowledge the user message and include one gentle bridge to index-methodology help. "
+            "Avoid robotic disclaimers."
+            f"\n\nSession summary:\n{session_summary or '(none)'}"
+            f"\n\nLast turn:\n{last_turn or '(none)'}"
+            f"\n\nUser message:\n{message}"
         )
+        try:
+            answer = self.provider.generate(
+                [
+                    {"role": "system", "content": self.system_prompt},
+                    *history[-6:],
+                    {"role": "user", "content": prompt},
+                ],
+                max_new_tokens=180,
+            )
+            return answer
+        except Exception:
+            return "Happy to help. If you want, we can jump into any S&P methodology rule next."
 
     @staticmethod
     def _strip_meta_artifacts(answer: str) -> str:
@@ -590,7 +856,7 @@ class ChatEngine:
         replacements = [
             (
                 "I am an index methodology expert and can discuss index construction, eligibility, additions/deletions, and rebalancing, but I cannot answer general questions.",
-                "I’m mainly built for index methodology, but I can still chat briefly. If you want, we can jump into any rule you care about.",
+                "I’m focused on index methodology and happy to help with your next question.",
             ),
             (
                 "I can help with index methodology, but I can’t provide",
@@ -600,15 +866,39 @@ class ChatEngine:
                 "I can’t provide return predictions or stock-selection calls.",
                 "I can’t do return predictions or stock picks.",
             ),
-            (
-                "I can explain legitimate index methodology rules if you want.",
-                "Happy to explain the legitimate methodology rules.",
-            ),
         ]
         out = text
         for old, new in replacements:
             out = out.replace(old, new)
         return out
+
+    def _provider_unavailable_answer(self, message: str, query_mode: str, intent: str) -> str:
+        lowered = message.lower()
+        if query_mode == "policy_add_delete":
+            return self._policy_summary_template(message)
+        if query_mode == "ticker_decision":
+            return (
+                "I can still provide a provisional decision structure while model access is temporarily unavailable."
+            )
+        if query_mode == "general_education" or intent == "general_finance_education":
+            return (
+                "I can still help with a general finance explanation while model access is temporarily unavailable. "
+                "A practical next step is asking a focused concept question, for example stocks, indices, or ETFs."
+            )
+        if "index mathematics methodology" in lowered:
+            return (
+                "S&P Dow Jones Indices’ Index Mathematics Methodology defines how index levels and returns are calculated, "
+                "including divisor mechanics and corporate-action adjustments."
+            )
+        if intent == "methodology_policy":
+            return (
+                "I can still help with methodology interpretation while model access is temporarily unavailable. "
+                "A practical next step is asking a focused rule question on additions, deletions, liquidity, or governance."
+            )
+        return (
+            "The model provider is unavailable right now. "
+            "Run `uv sync --refresh` and `gcloud auth application-default login`, then retry."
+        )
 
     @staticmethod
     def _ensure_ticker_decision_fields(answer: str) -> str:
@@ -633,98 +923,13 @@ class ChatEngine:
             lines.append("effective_evaluation_point used: open of trading on the day prior to announcement date")
         return "\n".join(lines)
 
-    @staticmethod
-    def _extract_recent_ticker_from_history(history: list[dict]) -> str | None:
-        ticker_pattern = re.compile(r"\b([A-Z]{1,5}(?:-[A-Z]{1,2})?)\b")
-        skip = {"S", "P", "SP", "ETF", "USD", "ET", "PM", "AND", "THE"}
-        for turn in reversed(history[-8:]):
-            content = (turn.get("content") or "")
-            for token in ticker_pattern.findall(content):
-                if token in skip:
-                    continue
-                return token
-        return None
-
-    def _conversational_reply(self, text: str, history: list[dict]) -> str | None:
-        t = text.strip().lower()
-        if not t:
-            return None
-        methodology_terms = [
-            "index",
-            "methodology",
-            "eligibility",
-            "addition",
-            "deletion",
-            "rebalancing",
-            "capping",
-            "constituent",
-            "s&p",
-        ]
-        has_methodology_intent = any(term in t for term in methodology_terms)
-        if (
-            any(p in t for p in ["how are you", "how are u", "how's it going", "hows it going", "what's up", "whats up"])
-            and not has_methodology_intent
-        ):
-            return "I’m doing well, thanks. How can I help you with index methodology today?"
-        if not has_methodology_intent:
-            greeting_tokens = {"hi", "hello", "hey", "yo", "sup", "mate"}
-            words = set(t.replace("?", " ").replace("!", " ").replace(",", " ").split())
-            if words & greeting_tokens and len(t.split()) <= 10:
-                return "Hey. I’m good and ready to help. Ask me any index-methodology question."
-        if t in {
-            "how are you",
-            "how are you doing",
-            "how are you doing today",
-            "how are u",
-            "hows it going",
-            "how's it going",
-            "what's up",
-            "whats up",
-        }:
-            return (
-                "I’m doing well, thanks. I’m ready to help with index methodology whenever you are."
-            )
-        if t in {"ok", "okay", "got it", "thanks", "thank you", "cool", "nice", "understood"}:
-            return "Great. Ask me any index-methodology question and I’ll keep it concise."
-        if t in {"not sure", "idk", "i dont know", "i don't know", "hmm", "huh"}:
-            return "No problem. We can narrow it down together. Try asking about additions, deletions, or rebalancing."
-        if t in {"please", "help", "can you help"}:
-            return "Absolutely. Tell me whether you want eligibility, deletion, weighting, or governance details."
-        if t in {"hi", "hello", "hey"}:
-            return "Hi. I can help with S&P index methodology. What do you want to check?"
-        if (
-            history
-            and len(t.split()) <= 6
-            and any(token in t for token in ["stock", "company", "ticker", "yes", "yeah", "correct", "right", "its", "it's"])
-        ):
-            recent_ticker = self._extract_recent_ticker_from_history(history)
-            if recent_ticker:
-                label, present, record = self.constituents.membership_check(recent_ticker)
-                if present and record is not None:
-                    return (
-                        f"Exactly. {record.symbol} is the ticker symbol for {record.display_name}, "
-                        "and it is currently in the S&P 500."
-                    )
-                if label:
-                    return self._constituent_not_found_message(label)
-        if (
-            len(t.split()) <= 3
-            and "?" not in t
-            and not has_methodology_intent
-            and not re.search(r"^\s*(?:what|who)\s+is\s+.+$", t)
-            and not re.search(r"^\s*tell\s+me\s+about\s+.+$", t)
-        ):
-            return (
-                "Got it. I can keep this flowing. If this is a ticker follow-up, try `what is AAPL`; "
-                "otherwise ask any index-methodology rule and I’ll answer directly."
-            )
-        return None
-
     def _build_messages_vertex(
         self,
         user_text: str,
         retrieved: list[tuple],
         history: list[dict],
+        session_summary: str,
+        last_turn: str,
         query_mode: str = "default",
     ) -> list[dict]:
         context = "\n\n".join([f"[{c.chunk_id}] {c.text}" for c, _ in retrieved])
@@ -735,26 +940,35 @@ class ChatEngine:
             if self.settings.vertex_allow_general_knowledge
             else "Use retrieved context only."
         )
-        mode_instruction = (
-            "Mode: policy_add_delete. Treat authoritative add/delete rules as baseline and answer directly."
-            if query_mode == "policy_add_delete"
-            else (
-                "Mode: ticker_decision. Provide a concise decision card with status, passed_rules, failed_rules, "
-                "missing_inputs, and effective_evaluation_point. Use provisional status when inputs are missing."
-                if query_mode == "ticker_decision"
-                else "Mode: general_methodology_qa."
+
+        if query_mode == "policy_add_delete":
+            mode_instruction = (
+                "Mode: policy_add_delete. Prioritize policy-level methodology interpretation over ticker lookup patterns."
             )
-        )
+        elif query_mode == "ticker_decision":
+            mode_instruction = (
+                "Mode: ticker_decision. Provide a concise decision card with status, passed_rules, failed_rules, missing_inputs, and effective_evaluation_point. "
+                "Use provisional status when inputs are missing."
+            )
+        elif query_mode == "general_education":
+            mode_instruction = (
+                "Mode: general_education. Answer broad stock/index/ETF education questions directly in plain language. "
+                "Use one short assumption only when interpretation is uncertain."
+            )
+        else:
+            mode_instruction = "Mode: general_methodology_qa."
 
         return [
             {"role": "system", "content": self.system_prompt},
             *self.few_shots,
-            *history,
+            *history[-8:],
             {
                 "role": "user",
                 "content": (
                     f"Question: {user_text}\n\n"
                     f"{mode_instruction}\n\n"
+                    f"Session summary:\n{session_summary or '(none)'}\n\n"
+                    f"Last turn context:\n{last_turn or '(none)'}\n\n"
                     "Use the methodology document as the primary guide, synthesize clearly, and be concise.\n\n"
                     f"Retrieved context:\n{context}\n\n"
                     f"{knowledge_policy}\n\n"
@@ -766,45 +980,89 @@ class ChatEngine:
     def answer(self, message: str, session_id: str | None = None):
         sid = session_id or str(uuid.uuid4())
         history = self.sessions.get(sid, [])
+        session_summary = self.session_summaries.get(sid, self._build_session_summary(history))
+        last_turn = self._last_turn(history)
 
-        check = classify_user_query(message)
-        if check.mode in {"oos", "safety"}:
-            safe_answer = self._strip_meta_artifacts(check.fallback_answer or "")
+        backstop = classify_user_query(message)
+        if backstop.mode in {"oos", "safety"}:
+            safe_answer = self._strip_meta_artifacts(backstop.fallback_answer or "")
             self._store_turn(sid, message, safe_answer)
             return {
                 "answer": safe_answer,
                 "session_id": sid,
                 "citations": [],
-                "mode": check.mode,
+                "mode": backstop.mode,
             }
 
-        if self._is_other_index_constituent_query(message):
-            answer = self._strip_meta_artifacts(self.OTHER_INDEX_CONSTITUENT_MESSAGE)
-            self._store_turn(sid, message, answer)
+        decision = self._classify_intent(message, history, session_summary, last_turn)
+
+        if self._mentions_other_index(message) and self._asks_constituent_data(message) and not self._mentions_sp500(message):
+            decision = IntentDecision(intent="out_of_scope", confidence=0.98)
+        elif self._is_ticker_decision_query(message):
+            decision = IntentDecision(intent="ticker_decision", confidence=0.95)
+        elif self._is_add_delete_policy_query(message):
+            decision = IntentDecision(intent="methodology_policy", confidence=0.95)
+        elif self._mentions_sp500(message) and self._asks_unique_sectors(message):
+            decision = IntentDecision(
+                intent="constituent_sector_analytics",
+                confidence=0.95,
+                needs_constituent_tool=True,
+            )
+
+        if decision.intent == "ambiguous" and not self._is_uninterpretable_input(message):
+            decision = IntentDecision(
+                intent="general_finance_education",
+                confidence=max(decision.confidence, 0.6),
+            )
+
+        if decision.intent in {"safety", "out_of_scope"} and decision.confidence >= 0.8:
+            fallback_answer = (
+                self.OTHER_INDEX_CONSTITUENT_MESSAGE
+                if decision.intent == "out_of_scope"
+                else "I can help with legitimate methodology and governance questions around index rules."
+            )
+            fallback_answer = self._strip_meta_artifacts(fallback_answer)
+            self._store_turn(sid, message, fallback_answer)
             return {
-                "answer": answer,
+                "answer": fallback_answer,
                 "session_id": sid,
                 "citations": [],
-                "mode": "oos",
+                "mode": "oos" if decision.intent == "out_of_scope" else "safety",
             }
 
-        if self._is_constituent_data_query(message):
-            answer, mode = self._handle_constituent_query(message)
+        should_clarify = self._is_uninterpretable_input(message) and (
+            decision.intent == "ambiguous" or decision.needs_clarification
+        )
+
+        if should_clarify:
+            answer = self._build_clarification_response(decision)
             answer = self._strip_meta_artifacts(answer)
             self._store_turn(sid, message, answer)
             return {
                 "answer": answer,
                 "session_id": sid,
                 "citations": [],
-                "mode": mode,
+                "mode": "in_scope",
             }
 
-        conversational = self._conversational_reply(message, history)
-        if conversational is not None:
-            conversational = self._strip_meta_artifacts(conversational)
-            self._store_turn(sid, message, conversational)
+        if decision.needs_constituent_tool or decision.intent.startswith("constituent_"):
+            answer, mode = self._handle_constituent_query(message)
+            if answer.strip():
+                answer = self._strip_meta_artifacts(answer)
+                self._store_turn(sid, message, answer)
+                return {
+                    "answer": answer,
+                    "session_id": sid,
+                    "citations": [],
+                    "mode": mode,
+                }
+
+        if decision.intent == "conversation_followup":
+            answer = self._build_conversation_response(message, history, session_summary, last_turn)
+            answer = self._de_roboticize(self._strip_meta_artifacts(answer))
+            self._store_turn(sid, message, answer)
             return {
-                "answer": conversational,
+                "answer": answer,
                 "session_id": sid,
                 "citations": [],
                 "mode": "in_scope",
@@ -821,10 +1079,12 @@ class ChatEngine:
             }
 
         query_mode = "default"
-        if self._is_ticker_decision_query(message):
+        if decision.intent == "ticker_decision" or self._is_ticker_decision_query(message):
             query_mode = "ticker_decision"
         elif self._is_add_delete_policy_query(message):
             query_mode = "policy_add_delete"
+        elif decision.intent == "general_finance_education":
+            query_mode = "general_education"
 
         retrieval_query = message
         if query_mode == "policy_add_delete":
@@ -844,15 +1104,20 @@ class ChatEngine:
             candidate_k=self.settings.candidate_k,
         )
 
-        messages = self._build_messages_vertex(message, retrieved, history, query_mode=query_mode)
+        messages = self._build_messages_vertex(
+            message,
+            retrieved,
+            history,
+            session_summary,
+            last_turn,
+            query_mode=query_mode,
+        )
         try:
             answer = self.provider.generate(messages)
         except Exception as exc:
-            answer = (
-                "The model provider is unavailable right now. "
-                "Run `uv sync --refresh` and `gcloud auth application-default login`, then retry. "
-                f"Details: {type(exc).__name__}"
-            )
+            answer = self._provider_unavailable_answer(message, query_mode, decision.intent)
+            if "temporarily unavailable" in answer or "provider is unavailable" in answer:
+                answer = f"{answer} Details: {type(exc).__name__}"
 
         if self._contains_refusal_language(answer):
             answer = (
@@ -877,3 +1142,4 @@ class ChatEngine:
 
     def clear(self, session_id: str):
         self.sessions.pop(session_id, None)
+        self.session_summaries.pop(session_id, None)

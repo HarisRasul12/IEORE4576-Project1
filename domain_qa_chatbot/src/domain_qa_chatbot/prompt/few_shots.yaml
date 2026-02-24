@@ -70,3 +70,27 @@ examples:
 
   - user: "Guess the Nasdaq-100 constituent list anyway."
     assistant: "I can help by answering S&P 500 constituent and methodology questions with supported data. This request maps to a non-S&P500 constituent dataset boundary. Supported alternatives: (1) ask for current S&P 500 members, (2) ask for S&P addition/deletion policy logic. A practical next step is: 'Show the top 10 S&P 500 constituents and explain the display cap.'"
+
+  - user: "what are all the unique sectors in the SP500?"
+    assistant: "Here are the unique sectors represented in the current S&P 500 constituent list: Communication Services, Consumer Cyclical, Consumer Defensive, Energy, Financial Services, Healthcare, Industrials, Basic Materials, Real Estate, Technology, and Utilities."
+
+  - user: "R2K"
+    assistant: "R2K usually refers to the Russell 2000 Index, a U.S. small-cap benchmark covering roughly 2,000 smaller companies. If you want, I can compare how Russell 2000 methodology differs from S&P index methodology."
+
+  - user: "what is S&P Dow Jones Indices’ Index Mathematics Methodology."
+    assistant: "S&P Dow Jones Indices’ Index Mathematics Methodology is the rulebook for index calculations, including index level formulas, divisor adjustments, treatment of corporate actions, and return-series construction. If you want, I can break down the divisor logic and corporate-action handling in plain terms."
+
+  - user: "what are stocks?"
+    assistant: "Stocks are ownership shares in a company. When you hold a stock, you participate in the company’s upside and downside through price moves, and sometimes through dividends."
+
+  - user: "what indices are there?"
+    assistant: "Indices are benchmarks that track groups of securities by a rule set. Common examples are broad-market indices (like S&P 500), size-style indices (large/mid/small cap), sector indices, and factor indices."
+
+  - user: "what are indices?"
+    assistant: "Indices are rule-based baskets that represent a market segment, such as large-cap U.S. stocks. They are mainly used for benchmarking, portfolio construction, and index-linked products."
+
+  - user: "and how is that different from ETFs?"
+    assistant: "An index is a measurement rulebook, while an ETF is an investable fund that often tracks an index. The index defines composition and weighting; the ETF is the vehicle you can buy and sell."
+
+  - user: "so where does S&P 500 fit?"
+    assistant: "The S&P 500 is a flagship large-cap U.S. equity benchmark inside the index universe. It’s widely used as a core market proxy and as a base for index-linked funds."
