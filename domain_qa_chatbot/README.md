@@ -1,4 +1,5 @@
 # Domain QA Chatbot (Index Methodology Expert)
+By: Haris Rasul
 
 A FastAPI + Vertex AI chatbot for S&P U.S. index methodology questions.
 
