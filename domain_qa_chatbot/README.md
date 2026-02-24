@@ -34,6 +34,15 @@ cd domain_qa_chatbot
 uv run evals
 ```
 
+If you need to run test modules individually:
+
+```bash
+cd domain_qa_chatbot
+uv run pytest evals/test_rules.py -v
+uv run pytest evals/test_golden.py -v
+uv run pytest evals/test_rubric.py -v
+```
+
 ## Quick Project Bio
 - Domain-focused assistant for index eligibility, additions/deletions, rebalancing, capping, and governance.
 - Uses document retrieval (`methodology-sp-us-indices.pdf`) as grounding context.
@@ -98,6 +107,13 @@ Datasets:
 Run the single-command assignment eval:
 ```bash
 uv run evals
+```
+
+Optional module-by-module runs:
+```bash
+uv run pytest evals/test_rules.py -v
+uv run pytest evals/test_golden.py -v
+uv run pytest evals/test_rubric.py -v
 ```
 
 High-level eval categories:

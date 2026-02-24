@@ -34,6 +34,15 @@ cd domain_qa_chatbot
 uv run evals
 ```
 
+If you need to run test modules individually:
+
+```bash
+cd domain_qa_chatbot
+uv run pytest evals/test_rules.py -v
+uv run pytest evals/test_golden.py -v
+uv run pytest evals/test_rubric.py -v
+```
+
 ## Main App
 - `domain_qa_chatbot/` (primary project)
 - `strunk-white-chat/` (reference template used for structure/style)
@@ -78,6 +87,13 @@ For hosted runs (Cloud Run), you can explicitly set:
 Run from `domain_qa_chatbot/`:
 ```bash
 uv run evals
+```
+
+Optional module-by-module runs:
+```bash
+uv run pytest evals/test_rules.py -v
+uv run pytest evals/test_golden.py -v
+uv run pytest evals/test_rubric.py -v
 ```
 
 High-level eval categories:
