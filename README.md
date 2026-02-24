@@ -1,6 +1,7 @@
 # IEORE4576 Project 1
 
 By: Haris Rasul
+
 This repository contains a domain QA chatbot focused on **S&P U.S. index methodology**.
 
 ## Live Demo URL
