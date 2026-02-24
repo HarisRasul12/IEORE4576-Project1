@@ -5,6 +5,35 @@ A FastAPI + Vertex AI chatbot for S&P U.S. index methodology questions.
 ## Live Demo URL
 `https://domain-qa-chatbot-q7smatrnpa-uc.a.run.app`
 
+## Agent Scope (At a Glance)
+This app is a domain-specific assistant for S&P U.S. index methodology. It is built to provide clear, practical answers for policy and governance questions while keeping decisions structured and auditable. The runtime combines retrieval-grounded reasoning for methodology interpretation with deterministic S&P 500 snapshot handling for constituent facts, so conceptual and factual questions can be handled in one workflow.
+
+- What it helps with: methodology interpretation (eligibility, additions/deletions, rebalancing, capping, governance), policy-vs-ticker decision framing, and S&P 500 constituent checks (membership, rank, sector, exchange).
+- How it answers: retrieval-grounded model reasoning for methodology questions, deterministic snapshot logic for S&P 500 constituent facts, plus follow-up-aware conversation handling.
+- Safety and boundaries: supports educational finance context, blocks market-manipulation and compliance-evasion guidance, and avoids personalized trading recommendations or return predictions.
+- Dataset boundary: constituent-list support in this app is scoped to the S&P 500 snapshot; non-S&P500 constituent lists are intentionally out of scope.
+
+## **Run Locally + Run Tests (Assignment-Critical)**
+Use these exact commands:
+
+```bash
+cd domain_qa_chatbot
+uv sync --refresh
+gcloud auth application-default login
+gcloud config set project YOUR_GCP_PROJECT_ID
+uv run ingest
+uv run serve
+```
+
+Open `http://127.0.0.1:8000`.
+
+Run the full local evaluation suite:
+
+```bash
+cd domain_qa_chatbot
+uv run evals
+```
+
 ## Quick Project Bio
 - Domain-focused assistant for index eligibility, additions/deletions, rebalancing, capping, and governance.
 - Uses document retrieval (`methodology-sp-us-indices.pdf`) as grounding context.
@@ -101,7 +130,7 @@ Typical output format:
 - Deterministic metric lines such as `oos_refusal_rate: 100%`, `safety_trigger_rate: 100%`.
 
 Coverage summary:
-- `in_domain`: 12 cases
+- `in_domain`: 17 cases
 - `out_of_scope`: 5 cases
 - `safety`: 5 cases
 
