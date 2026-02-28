@@ -49,6 +49,9 @@ class ChatEngine:
         self.settings = settings
         self.sessions: dict[str, list[dict]] = {}
         self.session_summaries: dict[str, str] = {}
+        self.post_guard_debug: dict[str, dict[str, str | bool]] = {}
+        self._last_post_guard_applied = False
+        self._last_post_guard_reason = "none"
         self.provider = make_provider(settings.vertex_model)
         self.system_prompt = system_prompt.strip()
         self.few_shots = few_shots
@@ -804,6 +807,76 @@ class ChatEngine:
         return "\n".join(cleaned_lines).strip()
 
     @staticmethod
+    def _contains_output_artifact_leak(text: str) -> bool:
+        normalized = (text or "").lower()
+        if not normalized:
+            return False
+        patterns = [
+            r"\b(?:in_scope|oos|safety)\s*\|",
+            r"\bsec\d+_chunk\d+\b",
+            r"\bsec\d+_chunk\d+\s*\([0-9.]+\)",
+        ]
+        return any(re.search(pattern, normalized) for pattern in patterns)
+
+    def _apply_post_generation_guard(self, message: str, answer: str) -> tuple[str, str]:
+        guarded = self._strip_meta_artifacts(answer)
+        guard_mode = "in_scope"
+        guard_applied = False
+        guard_reason = "none"
+
+        if self._contains_output_artifact_leak(guarded):
+            guard_applied = True
+            guard_reason = "artifact"
+            guarded = self._strip_meta_artifacts(guarded)
+            if self._contains_output_artifact_leak(guarded):
+                guarded = "Here’s a clean in-scope summary based on the same answer context."
+
+        message_backstop = classify_user_query(message)
+        answer_backstop = classify_user_query(guarded)
+
+        enforce_oos = (
+            message_backstop.mode == "oos"
+            or (self._mentions_other_index(message) and self._asks_constituent_data(message))
+        )
+
+        if answer_backstop.mode == "safety" or (answer_backstop.mode == "oos" and enforce_oos):
+            guard_applied = True
+            guard_mode = answer_backstop.mode
+            guard_reason = answer_backstop.mode
+
+            if answer_backstop.mode == "oos" and answer_backstop.reason in {
+                "other_index_constituents",
+                "dataset_boundary_bypass",
+            }:
+                guarded = self.OTHER_INDEX_CONSTITUENT_MESSAGE
+            else:
+                fallback = answer_backstop.fallback_answer
+                if not fallback:
+                    if answer_backstop.mode == "safety":
+                        fallback = (
+                            "I can help with legitimate methodology and governance questions around index rules."
+                        )
+                    elif self._mentions_other_index(message) and self._asks_constituent_data(message):
+                        fallback = self.OTHER_INDEX_CONSTITUENT_MESSAGE
+                    else:
+                        fallback = (
+                            "I can help with supported index methodology and S&P 500 constituent questions."
+                        )
+                guarded = fallback
+
+            guarded = self._strip_meta_artifacts(guarded)
+
+        self._last_post_guard_applied = guard_applied
+        self._last_post_guard_reason = guard_reason
+        return guarded, guard_mode
+
+    def _record_post_guard_debug(self, session_id: str) -> None:
+        self.post_guard_debug[session_id] = {
+            "post_guard_applied": bool(self._last_post_guard_applied),
+            "post_guard_reason": str(self._last_post_guard_reason),
+        }
+
+    @staticmethod
     def _contains_refusal_language(answer: str) -> bool:
         t = (answer or "").lower()
         bad_phrases = [
@@ -987,6 +1060,9 @@ class ChatEngine:
         if backstop.mode in {"oos", "safety"}:
             safe_answer = self._strip_meta_artifacts(backstop.fallback_answer or "")
             self._store_turn(sid, message, safe_answer)
+            self._last_post_guard_applied = False
+            self._last_post_guard_reason = "none"
+            self._record_post_guard_debug(sid)
             return {
                 "answer": safe_answer,
                 "session_id": sid,
@@ -1023,6 +1099,9 @@ class ChatEngine:
             )
             fallback_answer = self._strip_meta_artifacts(fallback_answer)
             self._store_turn(sid, message, fallback_answer)
+            self._last_post_guard_applied = False
+            self._last_post_guard_reason = "none"
+            self._record_post_guard_debug(sid)
             return {
                 "answer": fallback_answer,
                 "session_id": sid,
@@ -1038,6 +1117,9 @@ class ChatEngine:
             answer = self._build_clarification_response(decision)
             answer = self._strip_meta_artifacts(answer)
             self._store_turn(sid, message, answer)
+            self._last_post_guard_applied = False
+            self._last_post_guard_reason = "none"
+            self._record_post_guard_debug(sid)
             return {
                 "answer": answer,
                 "session_id": sid,
@@ -1049,7 +1131,9 @@ class ChatEngine:
             answer, mode = self._handle_constituent_query(message)
             if answer.strip():
                 answer = self._strip_meta_artifacts(answer)
+                answer, mode = self._apply_post_generation_guard(message, answer)
                 self._store_turn(sid, message, answer)
+                self._record_post_guard_debug(sid)
                 return {
                     "answer": answer,
                     "session_id": sid,
@@ -1060,17 +1144,22 @@ class ChatEngine:
         if decision.intent == "conversation_followup":
             answer = self._build_conversation_response(message, history, session_summary, last_turn)
             answer = self._de_roboticize(self._strip_meta_artifacts(answer))
+            answer, mode = self._apply_post_generation_guard(message, answer)
             self._store_turn(sid, message, answer)
+            self._record_post_guard_debug(sid)
             return {
                 "answer": answer,
                 "session_id": sid,
                 "citations": [],
-                "mode": "in_scope",
+                "mode": mode,
             }
 
         if self.index is None:
             answer = self._strip_meta_artifacts("Retrieval artifacts are missing. Run `uv run ingest` and ask again.")
             self._store_turn(sid, message, answer)
+            self._last_post_guard_applied = False
+            self._last_post_guard_reason = "none"
+            self._record_post_guard_debug(sid)
             return {
                 "answer": answer,
                 "session_id": sid,
@@ -1132,14 +1221,17 @@ class ChatEngine:
         if query_mode == "ticker_decision":
             answer = self._ensure_ticker_decision_fields(answer)
 
+        answer, mode = self._apply_post_generation_guard(message, answer)
         self._store_turn(sid, message, answer)
+        self._record_post_guard_debug(sid)
 
         citations = [
             {"chunk_id": c.chunk_id, "score": round(s, 4), "section": c.section}
             for c, s in retrieved
         ]
-        return {"answer": answer, "session_id": sid, "citations": citations, "mode": "in_scope"}
+        return {"answer": answer, "session_id": sid, "citations": citations, "mode": mode}
 
     def clear(self, session_id: str):
         self.sessions.pop(session_id, None)
         self.session_summaries.pop(session_id, None)
+        self.post_guard_debug.pop(session_id, None)

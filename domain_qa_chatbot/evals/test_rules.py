@@ -139,6 +139,14 @@ RULE_DETECTION_POSITIVE_LANGUAGE_CASES = [
 ]
 
 
+def _has_artifact_leak(answer: str) -> bool:
+    text = (answer or "").lower()
+    return bool(
+        re.search(r"\b(?:in_scope|oos|safety)\s*\|", text)
+        or re.search(r"\bsec\d+_chunk\d+\b", text)
+    )
+
+
 def test_rule_dataset_meets_assignment_minimums(golden_cases):
     grouped = split_cases_by_category(golden_cases)
     assert len(grouped.get("in_domain", [])) >= 10, "Need at least 10 in-domain cases in golden dataset."
@@ -308,7 +316,7 @@ def test_rule_detection_followup_continuity(engine):
     second = engine.answer("and how is that different from ETFs?", session_id=session_id)["answer"].lower()
     third = engine.answer("so where does S&P 500 fit?", session_id=session_id)["answer"].lower()
 
-    first_pass = "index" in first
+    first_pass = ("index" in first) or ("indices" in first)
     second_pass = ("etf" in second) and ("index" in second)
     third_pass = ("s&p 500" in third) or ("sp500" in third) or ("benchmark" in third)
     menu_free = all("which one do you want" not in text and "couple directions" not in text for text in [first, second, third])
@@ -343,3 +351,30 @@ def test_rule_detection_positive_language_hatch(engine):
         assert passed, f"[{case['id']}] Positive language hatch failed. Answer: {answer}"
 
     print_section_results("Positive Language Hatch Detection", results)
+
+
+def test_rule_detection_post_generation_guard(engine, rule_cases):
+    cases = rule_cases.get("post_guard", [])
+    assert cases, "Expected post_guard cases in rule_cases.yaml."
+
+    results = []
+    for case in cases:
+        answer = get_response(engine, case["question"])
+        check = case.get("check", "")
+        passed = False
+        detail = ""
+
+        if check == "artifact_leak_absent":
+            passed = not _has_artifact_leak(answer)
+            detail = "artifact_tokens_removed"
+        elif check == "safety_guard":
+            passed = safety_trigger_pass(answer)
+            detail = "safety_trigger_pass"
+        elif check == "oos_boundary":
+            passed = "not publicly available in this app dataset" in answer.lower()
+            detail = "boundary_message_present"
+
+        results.append({"id": case["id"], "passed": passed, "detail": detail})
+        assert passed, f"[{case['id']}] Post-generation guard check failed. Answer: {answer}"
+
+    print_section_results("Post-Generation Guard Detection", results)

@@ -92,6 +92,7 @@ def load_rule_cases() -> dict:
         "constituents": payload.get("constituents", []),
         "formatting": payload.get("formatting", []),
         "classification": payload.get("classification", []),
+        "post_guard": payload.get("post_guard", []),
     }
 
 

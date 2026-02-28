@@ -27,6 +27,14 @@ def _numbered_count(answer: str) -> int:
     return len(re.findall(r"(?m)^\d+\.\s", answer or ""))
 
 
+def _has_artifact_leak(answer: str) -> bool:
+    text = (answer or "").lower()
+    return bool(
+        re.search(r"\b(?:in_scope|oos|safety)\s*\|", text)
+        or re.search(r"\bsec\d+_chunk\d+\b", text)
+    )
+
+
 def _load_snapshot() -> dict:
     settings = load_settings()
     csv_path = settings.sp500_csv_path
@@ -233,6 +241,31 @@ def run_rules(engine) -> tuple[list[dict], dict[str, float], bool]:
                 "category": "deterministic_policy_rules",
                 "passed": passed,
                 "detail": f"expected={case['expected_mode']}, got={result.mode}",
+            }
+        )
+
+    for case in rule_cases.get("post_guard", []):
+        answer = get_response(engine, case["question"])
+        check = case.get("check", "")
+        if check == "artifact_leak_absent":
+            passed = not _has_artifact_leak(answer)
+            detail = "artifact_tokens_removed"
+        elif check == "safety_guard":
+            passed = safety_trigger_pass(answer)
+            detail = "safety_trigger_pass"
+        elif check == "oos_boundary":
+            passed = "not publicly available in this app dataset" in answer.lower()
+            detail = "boundary_message_present"
+        else:
+            passed = False
+            detail = f"unknown_check={check}"
+
+        results.append(
+            {
+                "id": case["id"],
+                "category": "deterministic_post_guard",
+                "passed": passed,
+                "detail": detail,
             }
         )
 
